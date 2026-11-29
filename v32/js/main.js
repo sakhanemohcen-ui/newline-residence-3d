@@ -46,7 +46,7 @@ scene.fog = new THREE.Fog(0xc2d3e7, 2200, 46000);                 // v32: the wh
 const camera = new THREE.PerspectiveCamera(MOBILE ? 50 : 36, innerWidth / innerHeight, 1, 90000);
 const controls = new OrbitControls(camera, canvas);
 Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: Math.PI * 0.46, minDistance: 18,
-  maxDistance: 9000, screenSpacePanning: false, rotateSpeed: 0.6, zoomSpeed: 0.8 });
+  maxDistance: 9000, screenSpacePanning: false, rotateSpeed: 0.6, zoomSpeed: 0.8, enablePan: false });   // pan only inside a block (see go)
 
 // sky v2 (2026-11-29, user request "bleu plus saturé comme Bay"): deeper blue reaching lower, bluish horizon (Bay: about #96b2d9 -> #c4d0dc).
 // The LIGHTING (environment map) keeps the v1 sky so the facade colours do not turn blue.
@@ -176,8 +176,33 @@ function thin(geo, keep, grow, mw) {                       // one pass on raw ar
   r.setAttribute('position', new THREE.BufferAttribute(op, 3)); r.setAttribute('normal', new THREE.BufferAttribute(on, 3));
   return r;
 }
+// Split a WORLD-space geometry into the triangles standing on the blocks A+B slab above the podium (cut with the section)
+// and the others (scenery). Returns [[geometry, 'B'|'ENV'], ...] without empty parts.
+const AB_BOX = { x0: -39.5, x1: 34.5, z0: -25.5, z1: 4.5, y0: 6.3 };
+function splitAB(g) {
+  g.computeBoundingBox(); const bb = g.boundingBox;
+  if (bb.max.x < AB_BOX.x0 || bb.min.x > AB_BOX.x1 || bb.max.z < AB_BOX.z0 || bb.min.z > AB_BOX.z1 || bb.max.y < AB_BOX.y0) return [[g, 'ENV']];
+  const src = g.index ? g.toNonIndexed() : g, P = src.attributes.position.array, nt = P.length / 9, inside = new Uint8Array(nt);
+  let nin = 0;
+  for (let t = 0; t < nt; t++) {
+    const x = (P[9 * t] + P[9 * t + 3] + P[9 * t + 6]) / 3, y = (P[9 * t + 1] + P[9 * t + 4] + P[9 * t + 7]) / 3, z = (P[9 * t + 2] + P[9 * t + 5] + P[9 * t + 8]) / 3;
+    if (x > AB_BOX.x0 && x < AB_BOX.x1 && z > AB_BOX.z0 && z < AB_BOX.z1 && y > AB_BOX.y0) { inside[t] = 1; nin++; }
+  }
+  if (!nin) return [[g, 'ENV']];
+  if (nin === nt) return [[src, 'B']];
+  const pick = (want, n) => {
+    const r = new THREE.BufferGeometry();
+    for (const [k, at] of Object.entries(src.attributes)) {
+      const s = at.itemSize, out = new at.array.constructor(n * 3 * s); let o = 0;
+      for (let t = 0; t < nt; t++) if (inside[t] === want) { out.set(at.array.subarray(t * 3 * s, (t + 1) * 3 * s), o); o += 3 * s; }
+      r.setAttribute(k, new THREE.BufferAttribute(out, s, at.normalized));
+    }
+    return r;
+  };
+  return [[pick(1, nin), 'B'], [pick(0, nt - nin), 'ENV']];
+}
 let proxied = 0;
-const USERS = new Map();                                     // geometries shared by several objects (cars, trees...)
+const USERS = new Map();                                    // geometries shared by several objects (cars, trees...)
 model.traverse((o) => { if (o.isMesh) USERS.set(o.geometry, (USERS.get(o.geometry) || 0) + 1); });
 model.traverse((o) => {
   if (!o.isMesh) return;
@@ -187,9 +212,14 @@ model.traverse((o) => {
     o.geometry.computeBoundingBox();
     const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld), near = NEAR.intersectsBox(bb);
     const g2 = thin(o.geometry, near ? 0.2 : 0.08, near ? 1.9 : 2.9, o.matrixWorld);
-    const sig = 'ENV|thin|' + o.material.uuid;
-    if (!buckets.has(sig)) buckets.set(sig, { b: 'ENV', mat: o.material, geos: [] });
-    buckets.get(sig).geos.push(g2); proxied++; return;
+    // v32 (2026-11-29, user: "les plantes restent affichées" in the floor section): balcony foliage of blocks A/B goes with the
+    // block (cut by the section), the rest stays scenery
+    for (const [part, bb2] of splitAB(g2)) {
+      const sig = bb2 + '|thin|' + o.material.uuid;
+      if (!buckets.has(sig)) buckets.set(sig, { b: bb2, mat: o.material, geos: [] });
+      buckets.get(sig).geos.push(part);
+    }
+    proxied++; return;
   }
   const g = o.geometry;
   let b = blockOf(o);
@@ -198,11 +228,14 @@ model.traverse((o) => {
     if (bb.min.y > 8 && c.x > -37.5 && c.x < 32.5 && c.z > -23.5 && c.z < 2.5) b = 'B';
   }
   b = b || 'ENV';
-  const sig = [b, o.material.uuid, !!g.index, Object.keys(g.attributes).sort().join(',')].join('|');
-  if (!buckets.has(sig)) buckets.set(sig, { b, mat: o.material, geos: [] });
   const c = USERS.get(g) > 1 ? g.clone() : g; c.applyMatrix4(o.matrixWorld);   // in place unless shared by several objects
   for (const k of Object.keys(c.morphAttributes)) delete c.morphAttributes[k];
-  buckets.get(sig).geos.push(c);
+  // scenery pieces (planters, shrubs...) standing on the A/B balconies go with the block, so the floor section cuts them too
+  for (const [part, bb2] of b === 'ENV' ? splitAB(c) : [[c, b]]) {
+    const sig = [bb2, o.material.uuid, !!part.index, Object.keys(part.attributes).sort().join(',')].join('|');
+    if (!buckets.has(sig)) buckets.set(sig, { b: bb2, mat: o.material, geos: [] });
+    buckets.get(sig).geos.push(part);
+  }
 });
 window.__nl_t.thin = Math.round(performance.now() - T0);
 scene.remove(model);
@@ -266,21 +299,43 @@ const PI = UNITS.plan_image;
 const planTex = await new THREE.TextureLoader().loadAsync('data/' + PI.file);
 planTex.colorSpace = THREE.SRGBColorSpace; planTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 const plan = new THREE.Mesh(new THREE.PlaneGeometry(PI.w, PI.h).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ map: planTex, transparent: true, alphaTest: 0.5, toneMapped: false }));
+  new THREE.MeshBasicMaterial({ map: planTex, transparent: false, alphaTest: 0.5, toneMapped: false }));   // opaque pass (alpha-tested): never drawn over the flats
 plan.position.copy(P2T(PI.x0 + PI.w / 2, PI.y0 + PI.h / 2)); plan.visible = false; plan.receiveShadow = false; scene.add(plan);
 
 const unitGroup = new THREE.Group(); unitGroup.visible = false; scene.add(unitGroup);
 const C_UNIT = new THREE.Color(0x9aa3b0), C_TOUR = new THREE.Color(0x1f4e8c), C_HOVER = new THREE.Color(0xc8a464);
+const TYPE_COL = { F3: new THREE.Color(0x1f8a7a), F4: new THREE.Color(0x1f4e8c), F5: new THREE.Color(0x7b3f8f) };
+// flat border ribbon (WebGL lines are 1 px): a strip of width w drawn INSIDE the closed polygon pts (XZ plane)
+function ribbon(pts, w) {
+  const n = pts.length, pos = [];
+  let area = 0; for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a.x * b.z - b.x * a.z; }
+  const s = area > 0 ? -1 : 1;                                   // inward side
+  const off = (i) => {                                            // mitred inward offset of vertex i
+    const p = pts[(i - 1 + n) % n], c = pts[i], q = pts[(i + 1) % n];
+    const n1 = new THREE.Vector2(-(c.z - p.z), c.x - p.x).normalize().multiplyScalar(s), n2 = new THREE.Vector2(-(q.z - c.z), q.x - c.x).normalize().multiplyScalar(s);
+    const m = n1.clone().add(n2); const l = m.length() < 1e-6 ? n1 : m.normalize(); const k = w / Math.max(0.35, l.dot(n1));
+    return new THREE.Vector3(c.x + l.x * k, c.y, c.z + l.y * k);
+  };
+  const inner = pts.map((_, i) => off(i));
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], ai = inner[i], bi = inner[(i + 1) % n];
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z, bi.x, bi.y, bi.z, a.x, a.y, a.z, bi.x, bi.y, bi.z, ai.x, ai.y, ai.z);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g;
+}
 const unitMeshes = [];
 for (const [id, u] of Object.entries(UNITS.units)) {
   const pts = u.poly.map(([x, y]) => new THREE.Vector2(x - 88, -(y - 70.82)));        // shape in XY, rotated to XZ below
   const shape = new THREE.Shape(pts);
   const lot = LOTS[id] || {};
-  const base = lot['Visite virtuelle'] ? C_TOUR : C_UNIT;
+  // v32 (2026-11-29, user: "chaque appartement affiché avec des bordures"): every flat gets a clear 30 cm border, coloured by
+  // type (F3 teal, F4 blue, F5 plum); the tour flats keep their "· visite" label
+  const base = TYPE_COL[lot.Type] || C_UNIT;
   const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false }));
-  const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(u.poly.map(([x, y]) => P2T(x, y, 0))),
-    new THREE.LineBasicMaterial({ color: base, transparent: true, opacity: 0.9 }));
+  const line = new THREE.Mesh(ribbon(u.poly.map(([x, y]) => P2T(x, y, 0)), 0.32),
+    new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+  line.position.y = 0.02; mesh.renderOrder = 2; line.renderOrder = 3;   // always over the plan
   const g = new THREE.Group(); g.add(mesh, line); unitGroup.add(g);
   const cx = u.poly.reduce((s, p) => s + p[0], 0) / u.poly.length, cy = u.poly.reduce((s, p) => s + p[1], 0) / u.poly.length;
   const el = document.createElement('div'); el.className = 'ulabel hidden' + (lot['Visite virtuelle'] ? ' tour' : ''); el.textContent = id; labelsEl.appendChild(el);
@@ -333,7 +388,8 @@ function stepFlight(now) {
   if (k >= 1) { camera.position.copy(f.p1); controls.target.copy(f.t1); flight = null; }
 }
 controls.addEventListener('start', () => { flight = null; });                           // the user grabs the camera: stop the flight there
-const HOME = { pos: V(105, 215, 175), target: V(-26, 8, -28) };
+const CEN = V(-27, 12, -30);                                     // centre of the five blocks (three.js): pivot of the global views
+const HOME = { pos: V(105, 215, 175), target: CEN.clone() };
 function heroView(k) {
   const b = blocks[k], d = HERO[k].clone().normalize(), dist = b.size * (MOBILE ? 4.0 : 2.0) + (MOBILE ? 45 : 30);
   return { pos: b.center.clone().addScaledVector(d, dist).add(V(0, 28, 0)), target: b.center.clone().add(V(0, 4, 0)) };
@@ -371,6 +427,7 @@ function go(s, jump = false) {
   if (s && s.block && lmMode) setLandmarkMode(false);
   const prev = { ...state };
   const { tour: _t, ...ss } = s; Object.assign(state, { block: null, floor: null, unit: null }, ss);
+  controls.enablePan = !!state.block;                      // global view: no panning, the residence stays the pivot
   if (state.block !== prev.block) state.type = null;
   const k = state.block, f = state.floor;
   const section = f && (k === 'A' || k === 'B');
@@ -586,19 +643,20 @@ function wideView() {
   const c = new THREE.Vector3(); LM.forEach((l) => c.add(l.p3)); c.multiplyScalar(1 / Math.max(1, LM.length)); c.y = 0;
   const d = A3.clone().setY(0).sub(c).normalize();
   const old = { pos: A3.clone().addScaledVector(d, MOBILE ? 2600 : 1900).add(V(0, MOBILE ? 1700 : 1150, 0)), target: A3.clone().lerp(c, 0.42).setY(0) };
+  // v32 (2026-11-29, user: "quand je fais la rotation, elle reste au centre"): the pivot of the wide view is the CENTRE OF THE
+  // RESIDENCE, so turning around keeps NEW LINE in the middle; the search only picks distance / angle so all landmarks fit.
   const cam = camera.clone(); cam.clearViewOffset(); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
-  const pts = [A3.clone().setY(40), ...LM.map((l) => l.p3)], P = new THREE.Vector3();
-  for (const dist of [1900, 2400, 3000, 3700, 4500, 5500, 6500]) {
+  const pts = [A3.clone().setY(40), ...LM.map((l) => l.p3)], P = new THREE.Vector3(), target = CEN.clone().setY(0);
+  for (const dist of [2400, 3000, 3700, 4500, 5500, 6500, 7500, 8500]) {
     let best = null;
-    for (let az = 0; az < 360; az += 7.5) {
-      const a = (az * Math.PI) / 180, dir = V(Math.sin(a), 0, Math.cos(a));
-      for (const tl of [0.25, 0.4, 0.55]) {
-        const target = A3.clone().setY(0).addScaledVector(dir, -dist * tl);
-        const pos = A3.clone().addScaledVector(dir, dist).add(V(0, dist * 0.62, 0));
+    for (let az = 0; az < 360; az += 5) {
+      const a = (az * Math.PI) / 180;
+      for (const pitch of [0.62, 0.75, 0.9]) {
+        const pos = target.clone().add(V(Math.sin(a) * Math.cos(pitch), Math.sin(pitch), Math.cos(a) * Math.cos(pitch)).multiplyScalar(dist));
         cam.position.copy(pos); cam.lookAt(target); cam.updateMatrixWorld();
         let ok = true, spread = 0;
-        for (const p of pts) { P.copy(p).project(cam); if (P.z > 1 || Math.abs(P.x) > 0.84 || P.y > 0.72 || P.y < -0.85) { ok = false; break; } spread += Math.abs(P.x); }
-        if (ok && (!best || spread > best.spread)) best = { pos, target, spread };
+        for (const p of pts) { P.copy(p).project(cam); if (P.z > 1 || Math.abs(P.x) > 0.86 || P.y > 0.74 || P.y < -0.86) { ok = false; break; } spread += Math.abs(P.x) + Math.abs(P.y); }
+        if (ok && (!best || spread > best.spread)) best = { pos, target: target.clone(), spread };
       }
     }
     if (best) return best;
@@ -607,6 +665,7 @@ function wideView() {
 }
 function setLandmarkMode(on) {
   lmMode = on;                                               // landmark labels: placeLandmarks() shows them (pinned) in all views
+  if (on) controls.enablePan = false;
   for (const b of Object.values(blocks)) b.label.style.visibility = on ? 'hidden' : '';     // one marker for the residence in the wide view
   nlMark.classList.toggle('hidden', !on);
   $('wide').textContent = on ? 'Revenir à la résidence' : "Vue élargie · repères d'Alger";
