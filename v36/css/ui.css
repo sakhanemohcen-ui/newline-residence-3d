@@ -179,3 +179,25 @@ button.sitelink{cursor:pointer;font-family:inherit}
 #walkbar .hidden{display:none}
 @media (max-width:760px){#walkbar{top:auto;bottom:62px;left:10px;right:10px;justify-content:center;flex-wrap:wrap;border-radius:14px}#walkbar span{display:none}#walkbar button{font-size:12px;padding:0 9px;height:30px}}
 #walkbar.in-block{display:none}
+
+/* v36: Sopimem red interaction (red sampled from the Sopimem logo: #C51F35). Pointer over a button = light red; pressing it
+   (and the button that stays chosen: block, floor, lot, walk, current breadcrumb) = Sopimem red. Hover only on devices that
+   really hover (a phone keeps a "hover" stuck after a tap). Green WhatsApp and the inactive grey button keep their colours. */
+:root{--sop:#c51f35;--sop-l:#f9d6db;--sop-lb:#e8a0aa;--sop-d:#a3182b}
+#crumbs button,.floors button,.chips button,#blockbar button,#walkbar button,.sitelink,.brand,.x,.tour-back,.btn.primary,
+#gl-lost button,.blabel b{transition:background-color .15s,border-color .15s,color .15s}
+@media (hover:hover){
+  #crumbs button:hover,.floors button:hover,.chips button:hover,#blockbar button:hover,#walkbar button[data-w]:hover,
+  .sitelink:hover,button.brand:hover,.x:hover,.tour-back:hover,.btn.primary:hover,#gl-lost button:hover,.blabel:hover b
+    {background:var(--sop-l);border-color:var(--sop-lb);color:var(--sop-d)}
+  #walkbar #walk-stop:hover{background:var(--sop-d);border-color:var(--sop-d)}
+}
+#crumbs button:last-child,.floors button.on,.chips button.on,#blockbar button.on,#walkbar button.on,.blabel.sel b,
+#crumbs button:active,.floors button:active,.chips button:active,#blockbar button:active,#walkbar button:active,
+.sitelink:active,button.brand:active,.x:active,.tour-back:active,.btn.primary,.btn.primary:active,#gl-lost button:active,.blabel b:active,
+#walkbar #walk-stop
+  {background:var(--sop);border-color:var(--sop);color:#fff}
+@media (hover:hover){
+  #crumbs button:last-child:hover,.floors button.on:hover,.chips button.on:hover,#blockbar button.on:hover,#walkbar button.on:hover,
+  .blabel.sel:hover b,.btn.primary:hover{background:var(--sop-d);border-color:var(--sop-d);color:#fff}
+}
