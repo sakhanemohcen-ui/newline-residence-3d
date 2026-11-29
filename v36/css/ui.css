@@ -1,0 +1,181 @@
+:root{--ink:#14171c;--ink2:#5b6270;--line:#e3e5e9;--paper:#fff;--accent:#1f4e8c;--sel:#c8a464;--r:3px;
+  --shadow:0 6px 24px rgba(20,23,28,.14)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#dfe6ee;font-family:Outfit,system-ui,sans-serif;color:var(--ink);
+  -webkit-font-smoothing:antialiased}
+#app,#c{position:fixed;inset:0;width:100%;height:100%}
+#c{display:block;touch-action:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.hidden{display:none!important}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2)}
+.muted{color:var(--ink2);font-size:14px;line-height:1.45}
+.note{color:var(--ink2);font-size:12px;line-height:1.45;margin-top:14px}
+
+/* header */
+#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:18px;padding:16px 20px;pointer-events:none;z-index:5}
+#top>*{pointer-events:auto}
+.brand{font-weight:600;letter-spacing:.18em;font-size:15px;background:var(--paper);padding:10px 14px;border-radius:var(--r);box-shadow:var(--shadow)}
+.brand span{font-weight:300;letter-spacing:.04em;color:var(--ink2);margin-left:8px}
+#crumbs{display:flex;gap:6px}
+#crumbs button{background:rgba(255,255,255,.92);padding:8px 12px;border-radius:var(--r);font-size:13px;border:1px solid var(--line)}
+#crumbs button:last-child{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* labels */
+#labels{position:fixed;inset:0;pointer-events:none;z-index:3}
+.blabel{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer;display:flex;flex-direction:column;
+  align-items:center;gap:0;transition:opacity .25s}
+.blabel b{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:var(--paper);
+  font-weight:600;font-size:17px;box-shadow:var(--shadow);border:1px solid var(--line)}
+.blabel small{margin-top:5px;background:rgba(20,23,28,.78);color:#fff;font-size:11px;padding:3px 7px;border-radius:var(--r);white-space:nowrap}
+.blabel:after{content:"";width:1px;height:18px;background:rgba(20,23,28,.55)}
+.blabel:hover b{background:var(--ink);color:#fff}
+.blabel.dim{opacity:.35}
+.ulabel{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:600;background:rgba(255,255,255,.9);
+  padding:2px 6px;border-radius:var(--r);border:1px solid var(--line);pointer-events:none;white-space:nowrap}
+.ulabel.tour:after{content:" · visite";font-weight:400;color:var(--accent)}
+
+/* side panel */
+#panel{position:fixed;top:76px;left:20px;width:300px;max-height:calc(100% - 96px);overflow:auto;background:var(--paper);
+  border-radius:var(--r);box-shadow:var(--shadow);padding:18px;z-index:4}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}
+h2{font-weight:500;font-size:22px;line-height:1.15;margin-top:2px}
+.x{font-size:22px;line-height:1;color:var(--ink2);padding:2px 6px}
+.floors{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0 4px}
+.floors button{border:1px solid var(--line);border-radius:var(--r);padding:8px 0;font-size:13px}
+.floors button:hover{border-color:var(--ink)}
+.floors button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.floors .lbl{grid-column:1/-1;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);margin-top:6px}
+.filters{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.chips{display:flex;gap:6px;margin:8px 0 10px;flex-wrap:wrap}
+.chips button{border:1px solid var(--line);border-radius:20px;padding:5px 12px;font-size:13px}
+.chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.legend{font-size:12px;color:var(--ink2);display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.dot.unk{background:#9aa3b0}
+
+/* apartment sheet */
+#sheet{position:fixed;top:76px;right:20px;width:340px;max-height:calc(100% - 96px);overflow:auto;background:var(--paper);
+  border-radius:var(--r);box-shadow:var(--shadow);padding:18px;z-index:6}
+.sheet-grip{display:none}
+#s-facts{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:14px;margin:12px 0;border-top:1px solid var(--line);padding-top:12px}
+#s-facts dt{color:var(--ink2)}
+#s-facts dd{font-weight:500}
+#s-facts dd.na{font-weight:400;color:var(--ink2);font-style:italic}
+.rooms{font-size:13px;line-height:1.5;color:var(--ink);border-top:1px solid var(--line);padding-top:10px}
+#s-actions{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.btn{display:block;text-align:center;padding:12px;border-radius:var(--r);font-weight:500;font-size:14px;text-decoration:none}
+.btn.primary{background:var(--ink);color:#fff}
+.btn.ghost{border:1px solid var(--line);color:var(--ink2);cursor:default}
+
+#tip{position:fixed;z-index:7;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:6px 9px;border-radius:var(--r);
+  transform:translate(12px,12px);white-space:nowrap}
+
+/* loader */
+#loader{position:fixed;inset:0;z-index:20;background:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .6s}
+#loader.out{opacity:0;pointer-events:none}
+.ld-brand{font-weight:600;letter-spacing:.3em;font-size:22px}
+.ld-bar{width:220px;height:2px;background:var(--line);overflow:hidden}
+.ld-bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
+.ld-txt{font-size:13px;color:var(--ink2)}
+
+/* phone */
+@media (max-width:760px){
+  #top{padding:10px}
+  .brand{font-size:13px;padding:8px 10px}.brand span{display:none}
+  #crumbs button{padding:6px 9px;font-size:12px}
+  #panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:46%;border-radius:12px 12px 0 0;padding:14px 16px}
+  .floors{grid-template-columns:repeat(8,1fr)}
+  #sheet{top:auto;bottom:0;left:0;right:0;width:auto;max-height:72%;border-radius:12px 12px 0 0;padding:10px 16px 18px}
+  .sheet-grip{display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+  .blabel small{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.blabel.dim small{display:none}
+@media (max-width:760px){ #panel{max-height:42%} #panel.section #p-sub{display:none} }
+
+/* apartment tour (step 5): same page, 3D paused underneath */
+#tour{position:fixed;inset:0;z-index:30;background:#111}
+#tour iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.tour-back{position:fixed;top:20px;right:20px;z-index:31;background:var(--paper);border-radius:var(--r);padding:10px 14px;
+  font-size:14px;font-weight:500;box-shadow:var(--shadow)}
+#fade{position:fixed;inset:0;z-index:29;background:#f4f5f7;opacity:0;pointer-events:none;transition:opacity .45s}
+#fade.on{opacity:1}
+@media (max-width:760px){.tour-back{top:12px;right:12px;padding:8px 11px;font-size:13px}}
+
+.sitelink{background:rgba(255,255,255,.92);padding:8px 12px;border-radius:var(--r);font-size:13px;border:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.btn.wa{background:#1f8f4e;color:#fff}
+@media (max-width:760px){.sitelink{display:none}}
+/* QA step 8: medium screens -> the apartment sheet replaces the block panel; very small phones -> compact header */
+@media (max-width:1100px) and (min-width:761px){ body.has-sheet #panel{display:none} }
+@media (max-width:400px){ .brand{letter-spacing:.1em;padding:7px 9px;font-size:12px} #top{gap:8px} #crumbs{gap:4px} #crumbs button{padding:6px 7px}
+  #crumbs button:first-child{display:none} }
+
+/* v32: Algiers landmarks */
+button.sitelink{cursor:pointer;font-family:inherit}
+.llabel{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;display:flex;flex-direction:column;align-items:center}
+.llabel span{background:#1f4e8c;color:#fff;font-size:12px;font-weight:500;padding:4px 9px;border-radius:var(--r);white-space:nowrap;box-shadow:var(--shadow)}
+.llabel small{background:rgba(255,255,255,.92);font-size:11px;padding:1px 6px;border-radius:0 0 var(--r) var(--r);color:var(--ink2)}
+.llabel:after{content:"";width:2px;height:34px;background:linear-gradient(#1f4e8c,#1f4e8c 85%,transparent);order:8}
+.llabel:before{content:"";width:9px;height:9px;border-radius:50%;background:#1f4e8c;border:2px solid #fff;box-shadow:0 0 0 1px rgba(31,78,140,.5);order:9;margin-bottom:-5px}   /* pin dot on the landmark */
+.llabel.edge:before{display:none}
+.llabel.edge:after{display:none}
+.llabel.edge span:before{content:"\27A4";display:inline-block;transform:rotate(var(--rot,0deg));margin-right:6px}
+#lm{position:fixed;top:76px;right:20px;width:360px;max-height:calc(100% - 96px);overflow:auto;background:var(--paper);border-radius:var(--r);box-shadow:var(--shadow);padding:18px;z-index:6}
+#lm-facts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin:10px 0;border-top:1px solid var(--line);padding-top:10px}
+#lm-facts dt{color:var(--ink2)}#lm-facts dd{font-weight:500}
+#lm-vis{font-size:13px;line-height:1.5;border-top:1px solid var(--line);padding-top:10px}
+#lm-vis b{font-weight:600}#lm-vis .ok{color:#1c7a45}#lm-vis .no{color:#9a5a1a}
+#lm-photo{margin:12px 0 0}#lm-photo img{width:100%;border-radius:var(--r);display:block}#lm-photo figcaption{font-size:11px;color:var(--ink2);margin-top:4px}
+#lm-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+@media (max-width:760px){#lm{top:auto;bottom:0;left:0;right:0;width:auto;max-height:62%;border-radius:12px 12px 0 0}#wide{font-size:12px;padding:6px 8px}}
+
+/* v32: source attributions (required before publication: OSM ODbL, ESA WorldCover, Copernicus, GHSL, Overture) */
+#credits{position:fixed;left:8px;bottom:4px;z-index:3;max-width:calc(100% - 16px);font-size:10px;line-height:1.35;color:rgba(20,23,28,.72);background:rgba(255,255,255,.62);padding:2px 6px;border-radius:4px;pointer-events:auto}
+#credits a{color:inherit}
+@media (max-width:760px){#credits{font-size:9px;bottom:2px}}
+
+/* v33: the wide view stays reachable on phones (short label; hidden inside a block where the breadcrumb needs the room) */
+@media (max-width:760px){#wide.sitelink{display:inline-block;font-size:12px;padding:6px 9px}}
+
+/* v34: graphics interrupted by the device (iOS memory): clear message + restart */
+#gl-lost{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(236,240,245,.94);padding:24px}
+#gl-lost.hidden{display:none}
+#gl-lost>div{max-width:360px;background:#fff;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.15);padding:22px;text-align:center;font-size:14px;line-height:1.5}
+#gl-lost p{color:#555;margin:8px 0 16px}
+
+/* v34 navigation: A-E markers = circle only (detail on hover or when selected), tap zone = the circle, lifted when they overlap */
+.blabel{pointer-events:none;--lift:0px;margin-top:calc(-1 * var(--lift))}
+.blabel b{pointer-events:auto}
+.blabel:after{height:calc(18px + var(--lift))}
+.blabel small{display:none}
+.blabel:hover small,.blabel.sel small{display:block}
+.blabel.sel b{background:var(--ink);color:#fff}
+#blockbar{position:fixed;left:50%;transform:translateX(-50%);bottom:30px;z-index:5;display:flex;gap:6px;align-items:center;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:999px;padding:5px 8px;box-shadow:var(--shadow)}
+#blockbar span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin:0 4px 0 6px}
+#blockbar button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:#fff;font-weight:600;font-size:14px;cursor:pointer;color:var(--ink)}
+#blockbar button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#blockbar.hidden{display:none}
+#lot-chips button small{color:var(--ink2);font-size:11px}
+#lot-chips button.tour small{color:#1f4e8c}
+@media (max-width:760px){#blockbar{top:58px;bottom:auto;left:10px;transform:none;padding:4px 6px}#blockbar button{width:32px;height:32px}}
+/* v34: the caption shown on hover / selection floats above the circle and never moves it (the hover used to push the circle
+   away from the cursor between press and release, so the click was lost) */
+.blabel{position:absolute}
+.blabel small{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);margin:0;pointer-events:none}
+
+/* v34 phones: wide-view button inside the block bar */
+@media (max-width:760px){#blockbar #wide{width:auto;height:32px;border-radius:999px;padding:0 10px;font-size:12px;font-weight:500;margin-left:4px;display:inline-block}}
+
+/* v35: a marker still overlapping after a short lift is hidden for this view */
+.blabel.hid{visibility:hidden}
+.blabel.hid b{pointer-events:none}
+
+/* v36: guided outdoor walks */
+#walkbar{position:fixed;right:16px;top:16px;z-index:5;display:flex;gap:6px;align-items:center;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:999px;padding:5px 8px;box-shadow:var(--shadow)}
+#walkbar span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin:0 4px 0 6px}
+#walkbar button{height:32px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px;padding:0 12px;cursor:pointer;color:var(--ink);font-family:inherit}
+#walkbar button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#walkbar #walk-stop{background:#9a3b2a;color:#fff;border-color:#9a3b2a}
+#walkbar .hidden{display:none}
+@media (max-width:760px){#walkbar{top:auto;bottom:62px;left:10px;right:10px;justify-content:center;flex-wrap:wrap;border-radius:14px}#walkbar span{display:none}#walkbar button{font-size:12px;padding:0 9px;height:30px}}
+#walkbar.in-block{display:none}

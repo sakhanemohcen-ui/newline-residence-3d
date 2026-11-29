@@ -1,0 +1,11 @@
+{
+ "size": 64000.0,
+ "grid": 401,
+ "site": [
+  -59.010711210474625,
+  40.838631342203335
+ ],
+ "hole": 10240.0,
+ "z0": 21.88047218322754,
+ "attribution": "Relief : Copernicus DEM GLO-30 \u00a9 DLR e.V. / Airbus DS (Copernicus, UE et ESA). C\u00f4te : \u00a9 contributeurs OpenStreetMap"
+}
