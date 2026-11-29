@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>NEW LINE · Visite virtuelle</title>
+<style>
+  :root { --ink:#1f1c19; --paper:rgba(250,248,244,.92); --line:rgba(31,28,25,.14); --accent:#8a6a44; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#111; font-family:"Segoe UI",Helvetica,Arial,sans-serif; color:var(--ink); }
+  canvas { position:fixed; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; }
+  canvas:active { cursor:grabbing; }
+  .card { position:fixed; left:20px; top:20px; background:var(--paper); backdrop-filter:blur(8px); border-radius:14px; padding:12px 16px; box-shadow:0 4px 24px rgba(0,0,0,.18); }
+  .brand { font-size:11px; letter-spacing:.22em; text-transform:uppercase; color:var(--accent); }
+  .apt { font-size:13px; margin-top:2px; opacity:.75; }
+  .room { font-size:22px; font-weight:300; margin-top:4px; }
+  .rooms { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); display:flex; gap:6px; max-width:calc(100% - 210px);
+           overflow-x:auto; background:var(--paper); backdrop-filter:blur(8px); border-radius:999px; padding:6px; box-shadow:0 4px 24px rgba(0,0,0,.18); scrollbar-width:none; }
+  .rooms::-webkit-scrollbar { display:none; }
+  .rooms button { border:0; background:transparent; padding:8px 14px; border-radius:999px; font-size:13px; white-space:nowrap; cursor:pointer; color:var(--ink); }
+  .rooms button:hover { background:rgba(138,106,68,.12); }
+  .rooms button.on { background:var(--ink); color:#fff; }
+  .tools { position:fixed; right:20px; bottom:22px; display:flex; flex-direction:column; gap:8px; }
+  .tools button { width:44px; height:44px; border-radius:50%; border:0; background:var(--paper); backdrop-filter:blur(8px); box-shadow:0 4px 18px rgba(0,0,0,.18);
+                  font-size:17px; cursor:pointer; color:var(--ink); display:flex; align-items:center; justify-content:center; }
+  .tools button.on { background:var(--ink); color:#fff; }
+  .tools button[disabled] { opacity:.35; cursor:default; }
+  .hot { position:fixed; transform:translate(-50%,-50%); pointer-events:auto; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .hot .ring { width:46px; height:46px; border-radius:50%; border:2px solid rgba(255,255,255,.95); background:rgba(255,255,255,.18); backdrop-filter:blur(2px);
+               box-shadow:0 2px 14px rgba(0,0,0,.25); transition:transform .2s, background .2s; }
+  .hot:hover .ring { transform:scale(1.12); background:rgba(255,255,255,.35); }
+  .hot .lbl { font-size:12px; color:#fff; background:rgba(20,18,16,.55); padding:3px 9px; border-radius:999px; white-space:nowrap; }
+  .plan { position:fixed; inset:0; background:rgba(15,14,13,.72); display:none; align-items:center; justify-content:center; z-index:5; }
+  .plan.open { display:flex; }
+  .plan .sheet { position:relative; background:#f6f3ee; border-radius:16px; padding:14px; max-width:92vw; max-height:88vh; box-shadow:0 10px 40px rgba(0,0,0,.4); }
+  .plan img { display:block; max-width:86vw; max-height:76vh; border-radius:8px; }
+  .plan .t { font-size:14px; margin:0 0 10px 4px; }
+  .plan .dot { position:absolute; width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:50%; background:#fff; border:3px solid var(--accent); cursor:pointer; }
+  .plan .dot.on { background:var(--accent); }
+  .plan .x { position:absolute; right:12px; top:8px; border:0; background:none; font-size:22px; cursor:pointer; }
+  #walk { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; display:none; background:transparent; pointer-events:none; }
+  .guide { position:fixed; left:20px; bottom:84px; width:min(440px, calc(100% - 100px)); background:var(--paper); backdrop-filter:blur(8px); border-radius:14px;
+           padding:14px 16px 12px; box-shadow:0 4px 24px rgba(0,0,0,.18); display:none; }
+  .guide.on { display:block; }
+  .guide .gt { font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--accent); display:flex; justify-content:space-between; }
+  .guide .gh { font-size:19px; font-weight:300; margin:4px 0 6px; }
+  .guide .gx { font-size:14px; line-height:1.5; opacity:.9; }
+  .guide .gc { display:flex; gap:8px; margin-top:10px; }
+  .guide .gc button { border:1px solid var(--line); background:transparent; border-radius:999px; padding:6px 12px; font-size:12px; cursor:pointer; color:var(--ink); }
+  .guide .gc button.on { background:var(--ink); color:#fff; }
+  .gbar { height:2px; background:var(--line); border-radius:2px; margin-top:10px; overflow:hidden; } .gbar i { display:block; height:100%; width:0; background:var(--accent); }
+  .tools .gbtn { width:auto; border-radius:999px; padding:0 14px; font-size:13px; gap:6px; }
+  .hint { position:fixed; left:50%; top:22px; transform:translateX(-50%); font-size:12px; color:#fff; background:rgba(20,18,16,.45); padding:6px 12px; border-radius:999px; transition:opacity 1s; }
+  @media (max-width:700px) {
+    .card { left:12px; top:12px; padding:9px 12px; } .room { font-size:18px; }
+    .rooms { left:12px; right:68px; transform:none; max-width:none; bottom:14px; }
+    .tools { right:12px; bottom:14px; } .tools button { width:42px; height:42px; }
+    .hint { display:none; } .guide { left:12px; bottom:72px; width:calc(100% - 24px); }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<video id="walk" playsinline muted preload="auto"></video>
+<div class="card"><div class="brand">New Line · Sopimem</div><div class="apt" id="apt"></div><div class="room" id="room"></div></div>
+<div class="hint" id="hint">Faites glisser pour regarder autour de vous · cliquez sur un cercle pour avancer</div>
+<div id="hots"></div>
+<div class="rooms" id="rooms"></div>
+<div class="tools">
+  <button id="bGuide" class="gbtn" title="Visite guidée">&#9654; Visite guidée</button>
+  <button id="bBack" title="Pièce précédente">&#8617;</button>
+  <button id="bRot" title="Rotation 360°">&#10227;</button>
+  <button id="bPlan" title="Plan de l'appartement">&#9638;</button>
+  <button id="bFull" title="Plein écran">&#9974;</button>
+</div>
+<div class="guide" id="guide"><div class="gt"><span>Visite guidée</span><span id="gStep"></span></div><div class="gh" id="gH"></div><div class="gx" id="gX"></div><div class="gbar"><i id="gBar"></i></div><div class="gc"><button id="gPause">Pause</button><button id="gVoice">Voix</button><button id="gStop">Terminer</button></div></div>
+<div class="plan" id="plan"><div class="sheet"><p class="t" id="planT"></p><button class="x" id="planX">&times;</button><div style="position:relative" id="planBox"><img id="planImg" alt="Plan"></div></div></div>
+<script src="tour_data.js?v=20261127"></script>
+<script>
+"use strict";
+const T = window.TOUR, N = {}; T.nodes.forEach(n => N[n.id] = n);
+const cv = document.getElementById('gl');
+// ---------------------------------------------------------------- renderer: equirectangular panorama with cross-fade.
+// WebGL2 (GPU) when available, otherwise a Canvas-2D fallback (CPU, lower resolution) so the tour opens everywhere.
+let R;
+const gl = cv.getContext('webgl2', {antialias:false});
+if (gl) {
+  const VS = `#version 300 es
+in vec2 p; out vec2 uv; void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
+  const FS = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o;
+uniform sampler2D t0, t1; uniform float mixv, yaw, pitch, tf, aspect;
+vec3 sampleP(sampler2D t, vec3 d){ float lon = atan(d.x, d.z); float lat = asin(clamp(d.y,-1.,1.));
+  vec2 st = vec2(0.5 + lon/6.2831853, 0.5 + lat/3.1415927); return textureLod(t, st, 0.).rgb; }
+void main(){ vec3 r = normalize(vec3((uv.x*2.-1.)*tf*aspect, (uv.y*2.-1.)*tf, 1.));
+  float cp = cos(pitch), sp = sin(pitch); r = vec3(r.x, r.y*cp + r.z*sp, -r.y*sp + r.z*cp);
+  float cy = cos(yaw), sy = sin(yaw); r = vec3(r.x*cy + r.z*sy, r.y, -r.x*sy + r.z*cy);
+  o = vec4(mix(sampleP(t0,r), sampleP(t1,r), mixv), 1.); }`;
+  const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {}; ['t0','t1','mixv','yaw','pitch','tf','aspect'].forEach(k => U[k] = gl.getUniformLocation(pr, k));
+  gl.uniform1i(U.t0, 0); gl.uniform1i(U.t1, 1);
+  R = { scale: Math.min(devicePixelRatio || 1, 2), maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    make(im){ const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; },
+    draw(a, b, m, yaw, pitch, fov){ gl.viewport(0, 0, cv.width, cv.height);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b || a);
+      gl.uniform1f(U.mixv, m); gl.uniform1f(U.yaw, yaw); gl.uniform1f(U.pitch, pitch);
+      gl.uniform1f(U.tf, Math.tan(fov*Math.PI/360)); gl.uniform1f(U.aspect, cv.width/cv.height); gl.drawArrays(gl.TRIANGLES, 0, 3); } };
+} else {
+  const ctx = cv.getContext('2d'); const low = document.createElement('canvas'); const lc = low.getContext('2d');
+  R = { scale: 1, maxTex: 2048,
+    make(im){ const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 2048, 1024);
+      return { w: 2048, h: 1024, d: x.getImageData(0, 0, 2048, 1024).data }; },
+    draw(a, b, m, yaw, pitch, fov){ const W = Math.min(560, cv.width >> 1), H = Math.round(W*cv.height/cv.width); if (!(W > 0 && H > 0)) return;
+      if (low.width !== W || low.height !== H){ low.width = W; low.height = H; }
+      const out = lc.createImageData(W, H), o = out.data, tf = Math.tan(fov*Math.PI/360), as = W/H;
+      const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+      for (let j = 0; j < H; j++){ const vy = (1 - 2*(j+0.5)/H)*tf;
+        for (let i = 0; i < W; i++){ const vx = (2*(i+0.5)/W - 1)*tf*as;
+          let x = vx, y = vy*cp + sp, z = -vy*sp + cp; const X = x*cy + z*sy, Z = -x*sy + z*cy, L = Math.hypot(X, y, Z);
+          const u = 0.5 + Math.atan2(X, Z)/6.2831853, v = 0.5 - Math.asin(y/L)/3.1415927;
+          const k = (j*W + i)*4; let px = ((u*a.w) | 0) % a.w, py = Math.min(a.h-1, (v*a.h) | 0), q = (py*a.w + px)*4;
+          if (b && m > 0){ const n = 1 - m; o[k] = a.d[q]*n + b.d[q]*m; o[k+1] = a.d[q+1]*n + b.d[q+1]*m; o[k+2] = a.d[q+2]*n + b.d[q+2]*m; }
+          else { o[k] = a.d[q]; o[k+1] = a.d[q+1]; o[k+2] = a.d[q+2]; } o[k+3] = 255; } }
+      lc.putImageData(out, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(low, 0, 0, cv.width, cv.height); } };
+}
+const cache = {};
+function tex(id){ if (cache[id]) return cache[id];
+  cache[id] = new Promise((res, rej) => { const im = new Image(); im.onload = () => res(R.make(im)); im.onerror = rej; im.src = ((R.maxTex >= 6144 && Math.max(screen.width, screen.height) > 900) ? N[id].pano : (N[id].pano_mobile || N[id].pano)) + '?v=20261127'; });
+  return cache[id]; }
+// ---------------------------------------------------------------- view state (human eye: fov 70 deg, no roll, pitch limited)
+const S = { yaw: 0, pitch: -0.05, fov: 70, mix: 0, cur: null, nxt: null, busy: false, auto: false, hist: [] };
+const D2R = Math.PI/180;
+function resize(){ const d = R.scale; cv.width = innerWidth*d; cv.height = innerHeight*d; }
+addEventListener('resize', resize); resize();
+let t0tex = null, t1tex = null, last = performance.now();
+function frame(now){ const dt = Math.min(0.05, (now-last)/1000); last = now;
+  if (S.auto && !S.busy && !drag) S.yaw += dt*0.12;
+  if (G.sway && !S.busy && !drag && !G.pause) S.yaw = G.base + 0.32*Math.sin((now - G.t0)/1000*0.32);                       // slow 360 rotation (~50 s per turn)
+  if (t0tex) R.draw(t0tex, t1tex, S.mix, S.yaw, S.pitch, S.fov); placeHots(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+// ---------------------------------------------------------------- look around (mouse, touch, keys, wheel)
+let drag = null;
+cv.addEventListener('pointerdown', e => { if (G.on) G.sway = false; drag = {x:e.clientX, y:e.clientY, yaw:S.yaw, pitch:S.pitch}; cv.setPointerCapture(e.pointerId); hideHint(); });
+cv.addEventListener('pointermove', e => { if (!drag || S.busy) return; const k = S.fov*D2R/cv.clientHeight;
+  S.yaw = drag.yaw - (e.clientX-drag.x)*k; S.pitch = Math.max(-1.35, Math.min(1.35, drag.pitch + (e.clientY-drag.y)*k)); });
+cv.addEventListener('pointerup', () => drag = null); cv.addEventListener('pointercancel', () => drag = null);
+cv.addEventListener('wheel', e => { e.preventDefault(); S.fov = Math.max(45, Math.min(90, S.fov + e.deltaY*0.03)); }, {passive:false});
+addEventListener('keydown', e => { if (e.key==='ArrowLeft') S.yaw -= 0.1; if (e.key==='ArrowRight') S.yaw += 0.1;
+  if (e.key==='ArrowUp') S.pitch = Math.min(1.35, S.pitch+0.08); if (e.key==='ArrowDown') S.pitch = Math.max(-1.35, S.pitch-0.08); });
+// ---------------------------------------------------------------- hotspots (on the floor, toward each connected room)
+const hots = document.getElementById('hots');
+function placeHots(){ if (!S.cur) return; const tf = Math.tan(S.fov*D2R/2), as = cv.clientWidth/cv.clientHeight;
+  for (const el of hots.children){ const yw = +el.dataset.yaw*D2R, dist = +el.dataset.dist, lat = -Math.atan2(1.35, Math.max(1.2, Math.min(dist, 4.5)));
+    let d = [Math.sin(yw)*Math.cos(lat), Math.sin(lat), Math.cos(yw)*Math.cos(lat)];
+    const cy = Math.cos(-S.yaw), sy = Math.sin(-S.yaw); d = [d[0]*cy + d[2]*sy, d[1], -d[0]*sy + d[2]*cy];
+    const cp = Math.cos(-S.pitch), sp = Math.sin(-S.pitch); d = [d[0], d[1]*cp + d[2]*sp, -d[1]*sp + d[2]*cp];
+    if (d[2] < 0.15 || S.busy){ el.style.display = 'none'; continue; }
+    el.style.display = 'flex'; el.style.left = ((d[0]/(d[2]*tf*as))*0.5+0.5)*cv.clientWidth + 'px';
+    el.style.top = (0.5 - (d[1]/(d[2]*tf))*0.5)*cv.clientHeight + 'px'; } }
+function buildHots(){ hots.innerHTML = ''; for (const l of N[S.cur].links){ const el = document.createElement('div'); el.className = 'hot';
+    el.dataset.yaw = l.yaw_deg; el.dataset.dist = l.dist_m;
+    const same = N[l.to].room === N[S.cur].room; el.innerHTML = '<div class="ring"></div><div class="lbl">' + (same ? 'Avancer' : N[l.to].room) + '</div>';
+    el.onclick = () => { if (G.on) stopGuide(); go(l.to); }; hots.appendChild(el); } }
+// ---------------------------------------------------------------- smooth transitions: turn toward the doorway, step forward (zoom) and cross-fade
+const ease = t => t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+function anim(ms, f){ return new Promise(r => { const s = performance.now(); (function k(){ const t = Math.min(1,(performance.now()-s)/ms); f(ease(t)); t<1 ? requestAnimationFrame(k) : r(); })(); }); }
+const walkV = document.getElementById('walk');
+function playWalk(src){ return new Promise(res => { let done = false; const fin = ok => { if (!done){ done = true; res(ok); } };
+    walkV.onended = () => fin(true); walkV.onerror = () => fin(false); walkV.src = src + '?v=20261127'; walkV.currentTime = 0;
+    walkV.style.display = 'block'; const p = walkV.play(); if (p) p.catch(() => fin(false)); setTimeout(() => fin(walkV.currentTime > 0), 15000); }); }
+async function step(to){ const l = N[S.cur].links.find(x => x.to === to); const nt = tex(to);
+  // 1. turn naturally toward the passage (head height, level gaze, normal field of view)
+  let tgt = l.yaw_deg*D2R, dy = ((tgt - S.yaw + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI;
+  const y0 = S.yaw, p0 = S.pitch, f0 = S.fov;
+  await anim(Math.min(650, 180 + Math.abs(dy)*260), t => { S.yaw = y0 + dy*t; S.pitch = p0 + (-0.05-p0)*t; S.fov = f0 + (70-f0)*t; });
+  // 2. walk: rendered clip at walking speed through the doorway; ends on the room's best view
+  const ok = l.walk ? await playWalk(l.walk) : false; const tx = await nt;
+  t0tex = tx; t1tex = null; S.mix = 0; S.cur = to; S.yaw = ((ok ? N[to].look_yaw_deg : l.end_yaw_deg) ?? 0)*D2R; S.pitch = -0.05; S.fov = 70; ui();
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));        // panorama drawn before the video hides
+  // same framing on both sides: a very short blend hides the change of sharpness video -> panorama (not a scene fade)
+  walkV.style.transition = 'opacity .3s linear'; walkV.style.opacity = '0';
+  await new Promise(r => setTimeout(r, 320));
+  walkV.style.display = 'none'; walkV.style.transition = ''; walkV.style.opacity = '1'; walkV.removeAttribute('src');
+  N[to].links.forEach(k => { tex(k.to); const pv = document.createElement('link'); pv.rel = 'prefetch'; pv.href = k.walk; document.head.appendChild(pv); }); }
+function path(a, b){ const prev = {[a]:null}, q = [a]; while (q.length){ const x = q.shift(); if (x === b) break;
+    for (const l of N[x].links) if (!(l.to in prev)){ prev[l.to] = x; q.push(l.to); } }
+  const p = []; for (let x = b; x && x !== a; x = prev[x]) p.unshift(x); return p; }
+async function go(to, record = true){ if (S.busy || to === S.cur) return; S.busy = true; hideHint(); if (record) S.hist.push(S.cur);
+  for (const n of path(S.cur, to)) await step(n);
+  S.busy = false; buildHots(); }
+// ---------------------------------------------------------------- interface
+const roomsEl = document.getElementById('rooms');
+T.rooms.forEach(r => { const b = document.createElement('button'); b.textContent = r.name; b.onclick = () => { if (G.on) stopGuide(); go(r.node); }; b.dataset.room = r.name; roomsEl.appendChild(b); });
+function ui(){ document.getElementById('room').textContent = N[S.cur].room;
+  for (const b of roomsEl.children){ const on = b.dataset.room === N[S.cur].room; b.classList.toggle('on', on); if (on) b.scrollIntoView({block:'nearest', inline:'center', behavior:'smooth'}); }
+  document.getElementById('bBack').disabled = !S.hist.length;
+  for (const d of document.querySelectorAll('.plan .dot')) d.classList.toggle('on', d.dataset.id === S.cur); }
+document.getElementById('apt').textContent = T.title;
+document.getElementById('bBack').onclick = () => { if (S.hist.length && !S.busy) go(S.hist.pop(), false); };
+document.getElementById('bRot').onclick = e => { S.auto = !S.auto; e.currentTarget.classList.toggle('on', S.auto); };
+document.getElementById('bFull').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
+// plan / overview with the viewpoints
+const plan = document.getElementById('plan'), box = document.getElementById('planBox'), img = document.getElementById('planImg');
+img.src = T.overview.image + '?v=20261127'; document.getElementById('planT').textContent = T.title + ' — choisissez une pièce';
+img.onload = () => { const O = T.overview; for (const n of T.nodes){ if (n.links.some(l => N[l.to].room === n.room) && n.id !== T.rooms.find(r=>r.name===n.room).node) continue;
+    const d = document.createElement('div'); d.className = 'dot'; d.dataset.id = n.id; d.title = n.room;
+    d.style.left = (100*(0.5 + (n.plan_xy[0]-O.centre_plan[0])*O.px_per_m/O.size[0])) + '%';
+    d.style.top = (100*(0.5 + (n.plan_xy[1]-O.centre_plan[1])*O.px_per_m/O.size[1])) + '%';
+    d.onclick = () => { plan.classList.remove('open'); go(n.id); }; box.appendChild(d); } ui(); };
+document.getElementById('bPlan').onclick = () => plan.classList.add('open');
+document.getElementById('planX').onclick = () => plan.classList.remove('open');
+plan.onclick = e => { if (e.target === plan) plan.classList.remove('open'); };
+let hinted = false; function hideHint(){ if (!hinted){ hinted = true; document.getElementById('hint').style.opacity = 0; } }
+// ---------------------------------------------------------------- guided tour (automatic walk + description, optional voice)
+const GUIDE = [
+ ['entree', 'Bienvenue', "Bienvenue dans l'appartement A-1, un F4 d'environ 115 m² habitables situé dans le bloc A de la résidence New Line. Dans cette présentation, il se trouve au 7e étage. L'entrée ouvre directement sur l'espace de vie."],
+ ['sejour', 'Le séjour', "Le séjour, long de plus de 8 mètres, réunit le salon et la salle à manger. Le sol en grandes dalles effet marbre court dans tout l'appartement."],
+ ['sejour_baie', 'Côté baie', "Le salon s'ouvre sur un balcon d'angle par une baie coulissante de 2,50 mètres. La façade est orientée à l'ouest-sud-ouest : la lumière de l'après-midi entre dans les pièces de vie."],
+ ['balcon_sejour', 'Le balcon', "Le balcon d'angle arrondi, protégé par un garde-corps vitré, prolonge le séjour vers l'extérieur."],
+ ['cuisine', 'La cuisine', "La cuisine fermée, d'environ 13 m², accueille un linéaire de 4,25 mètres avec plan de travail effet marbre, une colonne four et réfrigérateur, et une table pour les repas du quotidien. Elle est éclairée par une porte-fenêtre."],
+ ['couloir', 'La partie nuit', "Un couloir distribue la partie nuit : deux chambres, la suite parentale, une salle de bain et une salle d'eau."],
+ ['chambre_1', 'Chambre 1', "La chambre 1, d'environ 14 m², reçoit un lit double, une armoire et une porte-fenêtre côté cour."],
+ ['chambre_2', 'Chambre 2', "La chambre 2, également d'environ 14 m², est présentée ici avec deux lits et un bureau : une chambre d'enfants ou d'amis."],
+ ['salle_de_bain', 'La salle de bain', "La salle de bain réunit une douche à l'italienne, une double vasque et des rangements."],
+ ['suite', 'La suite parentale', "La suite parentale est la plus grande chambre. Elle dispose d'un dressing et donne sur un second balcon."],
+ ['balcon_suite', 'Le balcon de la suite', "Ce balcon d'angle, côté cour, prolonge la suite vers l'extérieur."],
+];
+const G = { on:false, pause:false, voice:true, sway:false, base:0, t0:0, run:0 };
+const gEl = document.getElementById('guide'), gH = document.getElementById('gH'), gX = document.getElementById('gX'),
+      gStep = document.getElementById('gStep'), gBar = document.getElementById('gBar'), gBtn = document.getElementById('bGuide');
+function frVoice(){ const vs = speechSynthesis.getVoices(); return vs.find(v => /fr[-_]FR/i.test(v.lang)) || vs.find(v => /^fr/i.test(v.lang)); }
+function say(txt, run){ return new Promise(res => {
+    const minMs = Math.max(6500, txt.length*62), t0 = performance.now(); let spoken = !G.voice || !('speechSynthesis' in window);
+    if (!spoken){ const u = new SpeechSynthesisUtterance(txt); u.lang = 'fr-FR'; u.rate = 0.98; const v = frVoice(); if (v) u.voice = v;
+      u.onend = () => spoken = true; u.onerror = () => spoken = true; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+    (function k(){ if (run !== G.run) return res(false);
+      const el = performance.now() - t0; gBar.style.width = Math.min(100, 100*el/minMs) + '%';
+      if (!G.pause && el >= minMs && spoken) return res(true); setTimeout(k, 120); })(); }); }
+async function startGuide(){ if (G.on) return stopGuide(); G.on = true; G.run++; const run = G.run; gEl.classList.add('on'); gBtn.classList.add('on');
+  gBtn.innerHTML = '&#9632; Arrêter'; S.auto = false; document.getElementById('bRot').classList.remove('on'); hideHint();
+  for (let i = 0; i < GUIDE.length; i++){ if (run !== G.run) return;
+    const [node, title, text] = GUIDE[i]; gStep.textContent = (i+1) + ' / ' + GUIDE.length; gH.textContent = title; gX.textContent = ''; gBar.style.width = '0';
+    G.sway = false; await go(node, false); if (run !== G.run) return;
+    gX.textContent = text; G.base = S.yaw; G.t0 = performance.now(); G.sway = true;
+    while (G.pause && run === G.run) await new Promise(r => setTimeout(r, 150));
+    await say(text, run); }
+  if (run !== G.run) return; G.sway = false; gH.textContent = 'Fin de la visite';
+  gX.textContent = "Vous pouvez poursuivre librement avec le menu des pièces. Mobilier et décoration présentés à titre indicatif."; gStep.textContent = '';
+  await say(gX.textContent, run); if (run === G.run) stopGuide(); }
+function stopGuide(){ G.run++; G.on = false; G.sway = false; G.pause = false; if ('speechSynthesis' in window) speechSynthesis.cancel();
+  gEl.classList.remove('on'); gBtn.classList.remove('on'); gBtn.innerHTML = '&#9654; Visite guidée'; document.getElementById('gPause').textContent = 'Pause'; }
+gBtn.onclick = startGuide;
+document.getElementById('gStop').onclick = stopGuide;
+document.getElementById('gPause').onclick = e => { G.pause = !G.pause; e.currentTarget.textContent = G.pause ? 'Reprendre' : 'Pause';
+  if ('speechSynthesis' in window) G.pause ? speechSynthesis.pause() : speechSynthesis.resume(); };
+const gV = document.getElementById('gVoice'); gV.classList.toggle('on', G.voice);
+gV.onclick = () => { G.voice = !G.voice; gV.classList.toggle('on', G.voice); if (!G.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); };
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
+// start
+(async () => { S.cur = T.start; t0tex = await tex(S.cur); S.yaw = (N[S.cur].look_yaw_deg ?? 0)*D2R; ui(); buildHots();
+  N[S.cur].links.forEach(l => tex(l.to)); })();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEW LINE Résidence · Bab Ezzouar — Résidence interactive</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/ui.css?v=35a">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="c"></canvas>
+  <div id="labels"></div>
+  <div id="credits">Données cartographiques : © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (ODbL) · Overture Maps Foundation · Hauteurs : JRC GHSL 2023 · Relief : Copernicus DEM GLO-30 © DLR e.V. / Airbus DS · Végétation : © ESA WorldCover 2021, données Copernicus Sentinel modifiées</div>
+
+  <header id="top">
+    <button id="home" class="brand" title="Vue d'ensemble">NEW LINE <span>Résidence · Bab Ezzouar</span></button>
+    <a class="sitelink" href="index.html">← Accueil</a>
+    <button id="wide" class="sitelink">Vue élargie · repères d'Alger</button>
+    <nav id="crumbs"></nav>
+  </header>
+  <nav id="blockbar" aria-label="Choisir un bloc"><span>Blocs</span><button data-b="A">A</button><button data-b="B">B</button><button data-b="C">C</button><button data-b="D">D</button><button data-b="E">E</button></nav>
+
+  <aside id="panel" class="hidden">
+    <div class="panel-head">
+      <div><div class="eyebrow" id="p-eyebrow">Bloc</div><h2 id="p-title">—</h2></div>
+      <button class="x" id="p-close" aria-label="Fermer">×</button>
+    </div>
+    <p class="muted" id="p-sub"></p>
+    <div id="floors" class="floors"></div>
+    <div id="filters" class="filters hidden">
+      <div class="eyebrow">Type</div>
+      <div class="chips" id="type-chips"></div>
+      <div class="legend"><span class="dot unk"></span>Disponibilité : à confirmer</div>
+      <div class="eyebrow" style="margin-top:10px">Lots de l'étage</div>
+      <div class="chips" id="lot-chips"></div>
+    </div>
+    <p class="note" id="p-note"></p>
+  </aside>
+
+  <section id="sheet" class="hidden" aria-live="polite">
+    <div class="sheet-grip"></div>
+    <div class="panel-head">
+      <div><div class="eyebrow" id="s-eyebrow">Appartement</div><h2 id="s-title">—</h2></div>
+      <button class="x" id="s-close" aria-label="Fermer">×</button>
+    </div>
+    <dl id="s-facts"></dl>
+    <p class="rooms" id="s-rooms"></p>
+    <div id="s-actions"></div>
+    <p class="note">Seules les informations vérifiées sur les plans sont affichées. Surface officielle, disponibilité,
+      prix et plan commercial : communiqués par Sopimem.</p>
+  </section>
+
+  <section id="lm" class="hidden" aria-live="polite">
+    <div class="panel-head"><div><div class="eyebrow" id="lm-eyebrow">Repère</div><h2 id="lm-title">—</h2></div><button class="x" id="lm-close" aria-label="Fermer">×</button></div>
+    <dl id="lm-facts"></dl>
+    <div id="lm-vis"></div>
+    <figure id="lm-photo"></figure>
+    <div id="lm-actions"></div>
+    <p class="note" id="lm-src"></p>
+  </section>
+  <div id="tip" class="hidden"></div>
+
+  <div id="tour" class="hidden">
+    <iframe id="tour-frame" title="Visite virtuelle de l'appartement" allow="fullscreen; autoplay" allowfullscreen></iframe>
+    <button id="tour-back" class="tour-back">&larr; <span id="tour-back-t">Retour à l'étage</span></button>
+  </div>
+  <div id="fade"></div>
+
+  <div id="loader">
+    <div class="ld-brand">NEW LINE</div>
+    <div class="ld-bar"><i id="ld-fill"></i></div>
+    <div class="ld-txt" id="ld-txt">Chargement de la résidence…</div>
+  </div>
+</div>
+<script type="module" src="js/main.js?v=35b"></script>
+</body>
+</html>

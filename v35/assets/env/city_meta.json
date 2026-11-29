@@ -1,0 +1,22 @@
+{
+ "size": 10240.0,
+ "grid": 321,
+ "site": [
+  -59.010711210474625,
+  40.838631342203335
+ ],
+ "ground_px": 4096,
+ "buildings": 44898,
+ "z0": 19.14,
+ "attribution": "Donn\u00e9es : \u00a9 contributeurs OpenStreetMap (ODbL), Overture Maps Foundation, JRC GHSL 2023, Copernicus DEM GLO-30 \u00a9 DLR/Airbus (Copernicus)",
+ "near_size": 2560.0,
+ "sun": {
+  "elevation": 39.8,
+  "bearing": 238.2
+ },
+ "p2_cover": {
+  "cx": 0.0,
+  "cy": 30.0,
+  "size": 1024.0
+ }
+}
