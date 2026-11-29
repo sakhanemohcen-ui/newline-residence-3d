@@ -1,0 +1,12 @@
+{
+ "trees": 157406,
+ "by_source": {
+  "couvert_arbore": 38894,
+  "verdissement": 25476,
+  "couvert_herbe": 11508,
+  "landuse": 29589,
+  "street": 51758,
+  "osm_tree": 181
+ },
+ "note": "Positions plausibles d'après OpenStreetMap (occupation du sol, rues) ; seules les positions osm_tree sont relevées."
+}

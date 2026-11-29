@@ -1,0 +1,759 @@
+// NEW LINE – site v31 · Phase 4 étape 4 : résidence interactive (three.js, sans compilation).
+// Coordonnées : plan (m, x à droite, y vers le bas) -> Blender (x-88, 70.82-y, z) -> three (x-88, z, y-70.82).
+// Données : data/blocks.json (étages lus sur le modèle validé), data/units.json (emprises de l'étage courant A/B),
+// data/lots.csv (seule source commerciale ; les cases vides s'affichent « information à venir », jamais inventées).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildCity } from './city.js?v=35';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const $ = (id) => document.getElementById(id);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const P2T = (x, y, z = 0) => V(x - 88, z, y - 70.82);
+const B2T = (x, y, z) => V(x, z, -y);
+const MOBILE = matchMedia('(max-width: 760px)').matches;
+const TOUCH = matchMedia('(pointer: coarse)').matches;            // phones and tablets: cap the pixel density
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const WA_NUM = '213560939151';                                // Sopimem's public WhatsApp number (from site v30)
+
+// ---------------------------------------------------------------- renderer / scene
+const canvas = $('c');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: /shot/.test(location.search) }); }
+catch (err) {
+  $('ld-txt').textContent = "Votre navigateur n'affiche pas la 3D (WebGL désactivé). Essayez Chrome, Edge ou Safari à jour.";
+  throw err;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE || TOUCH ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 0.96;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;                       // static sun: shadow map rendered once (and after a section cut)
+renderer.localClippingEnabled = true;
+let dirty = true;                                             // render on demand: a frame only when something changed
+const invalidate = () => { dirty = true; };
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xc2d3e7, 2200, 46000);                 // v32: the whole of Bab Ezzouar is modelled; bluish haze (sky v2)
+const camera = new THREE.PerspectiveCamera(MOBILE ? 50 : 36, innerWidth / innerHeight, 1, 90000);
+const controls = new OrbitControls(camera, canvas);
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: Math.PI * 0.46, minDistance: 18,
+  maxDistance: 9000, screenSpacePanning: false, rotateSpeed: 0.6, zoomSpeed: 0.8 });
+
+// sky v2 (2026-11-29, user request "bleu plus saturé comme Bay"): deeper blue reaching lower, bluish horizon (Bay: about #96b2d9 -> #c4d0dc).
+// The LIGHTING (environment map) keeps the v1 sky so the facade colours do not turn blue.
+const SKY_V2 = { top: 0x2f6fcf, bot: 0x9ebde3, k: 3.4, g: 0.55 }, SKY_V1 = { top: 0x5f93cf, bot: 0xe4eaf0, k: 1.7, g: 0.65 };
+const mkSky = (c) => new THREE.Mesh(new THREE.SphereGeometry(80000, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color(c.top) }, bot: { value: new THREE.Color(c.bot) }, k: { value: c.k }, g: { value: c.g } },
+  vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 bot; uniform float k; uniform float g; varying vec3 vP; void main(){ float h = clamp(vP.y * k, 0.0, 1.0);' +
+    ' gl_FragColor = vec4(mix(bot, top, pow(h, g)), 1.0); \n#include <colorspace_fragment>\n }',
+}));
+const sky = mkSky(SKY_V2);
+scene.add(sky);
+const pmrem = new THREE.PMREMGenerator(renderer);
+{ const es = new THREE.Scene(); es.add(mkSky(SKY_V1));                 // v32: the sky lights and reflects (glazing), with the v1 colours
+  scene.environment = pmrem.fromScene(es, 0, 10, 200000).texture; }
+scene.environmentIntensity = 0.75;
+scene.add(new THREE.HemisphereLight(0xdfe9f6, 0x8f8576, 0.62));
+
+// real sun of the Phase 2 "day" look: 20 May 2026, 10:00, elevation 50.6 deg, bearing 104.1 deg (model +X = 346, +Y = 256)
+function sunDir(el, az) {
+  const r = (d) => d * Math.PI / 180, e = Math.sin(r(az)), n = Math.cos(r(az));
+  const bx = e * Math.sin(r(346)) + n * Math.cos(r(346)), by = e * Math.sin(r(256)) + n * Math.cos(r(256));
+  const h = Math.cos(r(el));
+  return B2T(bx * h, by * h, Math.sin(r(el))).normalize();
+}
+const SITE_C = V(-27, 0, -30);
+const sun = new THREE.DirectionalLight(0xfff0dc, 4.1);
+sun.position.copy(SITE_C).addScaledVector(sunDir(50.6, 104.1), 400); sun.target.position.copy(SITE_C);
+sun.castShadow = true; sun.shadow.mapSize.set(MOBILE ? 2048 : 4096, MOBILE ? 2048 : 4096);
+Object.assign(sun.shadow.camera, { left: -470, right: 470, top: 470, bottom: -470, near: 50, far: 1200 });   // v32: the whole Phase 2 perimeter; beyond, shadows are baked in the ground
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
+
+// ---------------------------------------------------------------- data
+const [BLK, UNITS, LOTS] = await Promise.all([
+  fetch('data/blocks.json').then((r) => r.json()),
+  fetch('data/units.json').then((r) => r.json()),
+  fetch('data/lots.csv', { cache: 'no-cache' }).then((r) => r.text()).then(parseCSV),
+]);
+function parseCSV(t) {
+  const rows = t.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(';').map((c) => c.trim()));
+  const head = rows.shift(), out = {};
+  for (const r of rows) { const o = {}; head.forEach((h, i) => (o[h] = r[i] || '')); out[o["Numéro d'appartement"]] = o; }
+  return out;
+}
+const floorZ = (f) => BLK.floor0_z + (f - 1) * BLK.floor_h;
+
+// ---------------------------------------------------------------- model
+const ldFill = $('ld-fill'), ldTxt = $('ld-txt');
+const draco = new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+const T0 = performance.now(); window.__nl_t = {};
+const gltf = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/residence_v32.glb', (e) => {
+  if (e.total) { const p = Math.round(100 * e.loaded / e.total); ldFill.style.width = p + '%'; ldTxt.textContent = `Chargement de la résidence… ${p} %`; }
+});
+ldTxt.textContent = 'Préparation de la scène…'; window.__nl_t.glb = Math.round(performance.now() - T0);
+const model = gltf.scene; scene.add(model);
+const cutPlane = new THREE.Plane(V(0, -1, 0), 1e5);        // keeps y <= constant on blocks A and B
+const cloned = new Map();
+const blockOf = (o) => { for (let p = o; p; p = p.parent) { const m = /^(A|B|C|D|E)\d?_/.exec(p.name || ''); if (m) return m[1]; } return null; };
+const blockMeshes = { A: [], B: [], C: [], D: [], E: [] };
+// procedural Blender materials export as white: colours taken from the Cycles renders (Phase 2)
+const FIX = {
+  M_Wall_Beige: 0xe9e3d8, M_Wall_Dark: 0x2b2a2a, M_Leaf: 0x5b783c, M_Leaf_Palm: 0x647e41, M_Flowers: 0xd7a0b4, M_Wood_Deck: 0x9b7a56,
+  M_Shop_Interior: 0xe6dccb, P2_Field_Crops: 0x98a063, P3_Road_Paint: 0xf0f0ec, P4_Leaf_Shrub: 0x587340, P4_Flower_Pink: 0xd07898,
+  P4_Flower_White: 0xecebe4, P4_Leaf_Broadleaf: 0x557138, P4_Leaf_Cypress: 0x3c5430, P4_Bark_Eucalyptus: 0xb3a895,
+  P4_Leaf_Eucalyptus: 0x7b8862, P4_Leaf_AleppoPine: 0x4d6437, P4_Leaf_Olive: 0x7a845e, P4_Leaf_GardenPalm: 0x5d793a,
+  P4_Leaf_Ornamental: 0x5e7c41, P4_Flower_Bougainvillea: 0xb53f78, P4_Leaf_DatePalm: 0x6b7c44, P4_Leaf_DatePalm_Dry: 0x9a8a5a,
+  P4_Dates_Fruit: 0x7a4a20, P4_Pool_Tile_Mosaic: 0x5fb6c6, P4_Reed_Arundo: 0x989862, P5_Facade_Procedural: 0xd8d3c9,
+  P5_Roof_Gravel: 0xa29c91, P5_Roof_Metal_Sheet: 0x9aa0a4, P6_Car_Paint: 0xcfd1d3,
+};
+const TINT = { P2_Ground_DrySoil: 0xc4beb8, P2_Estate_Ground: 0xc8c2bc, P2_Orchard_Ground: 0xc8c2bc };  // tone the orange soil down
+const COVER = new THREE.TextureLoader().load('assets/env/city_ground_p2.jpg?v=5', (t) => { invalidate(); }); COVER.colorSpace = THREE.SRGBColorSpace;
+const fixed = new Set();
+function fixMat(m) {
+  if (fixed.has(m)) return; fixed.add(m);
+  if (FIX[m.name] !== undefined) m.color.setHex(FIX[m.name]);
+  if (TINT[m.name] !== undefined) {                         // v32: Phase 2 bare soil takes the REAL land cover (ESA WorldCover + OSM) of its place
+    m.color.setHex(0xdcdcdc);
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uCover = { value: COVER };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCov;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vec4 wp_ = modelMatrix * vec4(transformed, 1.0); vCov = vec2((wp_.x + 512.0) / 1024.0, (-wp_.z + 482.0) / 1024.0);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uCover; varying vec2 vCov;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n float lum_ = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = texture2D(uCover, vCov).rgb * clamp(lum_ / 0.33, 0.75, 1.22);');
+    };
+    m.customProgramCacheKey = () => 'soil32d';
+  }
+  if (/Leaf|Flower|Reed/.test(m.name)) { m.roughness = 0.85; m.metalness = 0; }
+  if (/Interior_Window/.test(m.name)) { m.emissiveIntensity = 0.1; m.color.setHex(0x1b1c1f); }      // v32: day look, interior lights off
+  if (/Shop_Interior/.test(m.name)) { m.emissiveIntensity = 0.35; }
+  if (/Glass_(Window|Shop)/.test(m.name)) {                 // v32: dark reflective glazing that mirrors the sky
+    m.transmission = 0; m.color.setHex(0x1a2836); m.metalness = 0.9; m.roughness = 0.06; m.envMapIntensity = 1.5; m.transparent = true; m.opacity = 0.94; m.depthWrite = true;
+  } else if (/Glass_Rail|Glass_Shelter/.test(m.name)) { m.transmission = 0; m.transparent = true; m.opacity = 0.32; m.metalness = 0.6; m.roughness = 0.05; m.envMapIntensity = 1.4; m.depthWrite = false; }
+  if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.38; m.roughness = 0.05; m.metalness = 0.2; m.depthWrite = false; }
+  if (m.map) m.map.anisotropy = 4;
+}
+// merge static meshes per (block | environment) x material x vertex layout: ~14 000 draw calls -> a few hundred
+window.__nl_t.fix0 = Math.round(performance.now() - T0);
+model.updateMatrixWorld(true);
+const buckets = new Map();
+// Foliage = 10.5 M of the 11.7 M triangles (leaf cards). Thinned in the browser: a share of the real leaf cards is kept and
+// each kept card is enlarged around its own centre, so crowns keep their real shape and colour with far fewer triangles.
+const FOLIAGE = /^(P4_Leaf_(?!DatePalm)|M_Leaf_Core|P4_Shrub_Core)/;
+const NEAR = new THREE.Box3(V(-110, -10, -90), V(55, 120, 30));        // around the five blocks (forecourt, courtyard, street)
+function thin(geo, keep, grow, mw) {                       // one pass on raw arrays, world transform included
+  const P = geo.attributes.position.array, Nn = geo.attributes.normal.array, I = geo.index ? geo.index.array : null;
+  const nt = (I ? I.length : P.length / 3) / 3, lim = keep * 1000, e = mw.elements;
+  let kept = 0;
+  for (let t = 0; t < nt; t++) if (((t * 2654435761) >>> 0) % 1000 < lim) kept++;
+  const op = new Float32Array(kept * 9), on = new Float32Array(kept * 9);
+  const nm = new THREE.Matrix3().getNormalMatrix(mw).elements;
+  let o = 0;
+  for (let t = 0; t < nt; t++) {
+    if (((t * 2654435761) >>> 0) % 1000 >= lim) continue;
+    const a = I ? I[3 * t] : 3 * t, b = I ? I[3 * t + 1] : 3 * t + 1, c = I ? I[3 * t + 2] : 3 * t + 2;
+    const mx = (P[3 * a] + P[3 * b] + P[3 * c]) / 3, my = (P[3 * a + 1] + P[3 * b + 1] + P[3 * c + 1]) / 3, mz = (P[3 * a + 2] + P[3 * b + 2] + P[3 * c + 2]) / 3;
+    for (let k = 0; k < 3; k++) { const v = k === 0 ? a : k === 1 ? b : c;
+      const x = mx + (P[3 * v] - mx) * grow, y = my + (P[3 * v + 1] - my) * grow, z = mz + (P[3 * v + 2] - mz) * grow;
+      op[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; op[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; op[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      const nx = Nn[3 * v], ny = Nn[3 * v + 1], nz = Nn[3 * v + 2];
+      const qx = nm[0] * nx + nm[3] * ny + nm[6] * nz, qy = nm[1] * nx + nm[4] * ny + nm[7] * nz, qz = nm[2] * nx + nm[5] * ny + nm[8] * nz, l = Math.hypot(qx, qy, qz) || 1;
+      on[o] = qx / l; on[o + 1] = qy / l; on[o + 2] = qz / l; o += 3;
+    }
+  }
+  const r = new THREE.BufferGeometry();
+  r.setAttribute('position', new THREE.BufferAttribute(op, 3)); r.setAttribute('normal', new THREE.BufferAttribute(on, 3));
+  return r;
+}
+let proxied = 0;
+const USERS = new Map();                                     // geometries shared by several objects (cars, trees...)
+model.traverse((o) => { if (o.isMesh) USERS.set(o.geometry, (USERS.get(o.geometry) || 0) + 1); });
+model.traverse((o) => {
+  if (!o.isMesh) return;
+  fixMat(o.material);
+  if (/^P5_(Facade_Procedural|Roof_)/.test(o.material.name)) return;   // v32: Phase 2 generic white volumes -> replaced by city.js
+  if (FOLIAGE.test(o.material.name)) {
+    o.geometry.computeBoundingBox();
+    const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld), near = NEAR.intersectsBox(bb);
+    const g2 = thin(o.geometry, near ? 0.2 : 0.08, near ? 1.9 : 2.9, o.matrixWorld);
+    const sig = 'ENV|thin|' + o.material.uuid;
+    if (!buckets.has(sig)) buckets.set(sig, { b: 'ENV', mat: o.material, geos: [] });
+    buckets.get(sig).geos.push(g2); proxied++; return;
+  }
+  const g = o.geometry;
+  let b = blockOf(o);
+  if (!b) {                                                  // roof signs etc. standing on blocks A/B: cut with them
+    g.computeBoundingBox(); const bb = g.boundingBox.clone().applyMatrix4(o.matrixWorld), c = bb.getCenter(new THREE.Vector3());
+    if (bb.min.y > 8 && c.x > -37.5 && c.x < 32.5 && c.z > -23.5 && c.z < 2.5) b = 'B';
+  }
+  b = b || 'ENV';
+  const sig = [b, o.material.uuid, !!g.index, Object.keys(g.attributes).sort().join(',')].join('|');
+  if (!buckets.has(sig)) buckets.set(sig, { b, mat: o.material, geos: [] });
+  const c = USERS.get(g) > 1 ? g.clone() : g; c.applyMatrix4(o.matrixWorld);   // in place unless shared by several objects
+  for (const k of Object.keys(c.morphAttributes)) delete c.morphAttributes[k];
+  buckets.get(sig).geos.push(c);
+});
+window.__nl_t.thin = Math.round(performance.now() - T0);
+scene.remove(model);
+const world = new THREE.Group(); scene.add(world);
+function FREE() { this.array = null; }
+for (const { b, mat, geos } of buckets.values()) {
+  let g = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
+  if (!g) { console.warn('merge failed', mat.name); continue; }
+  geos.forEach((x) => x !== g && x.dispose());
+  let m = mat;
+  if (b === 'A' || b === 'B') {                          // own material copies so the section cut does not touch C/D/E
+    if (!cloned.has(mat)) { const c = mat.clone(); c.clippingPlanes = [cutPlane]; c.clipShadows = true; cloned.set(mat, c); }
+    m = cloned.get(mat);
+  }
+  const mesh = new THREE.Mesh(g, m);
+  mesh.castShadow = !mat.transparent; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+  if (b === 'ENV') {                                    // scenery is never picked: free its CPU copy once uploaded to the GPU
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    for (const at of Object.values(g.attributes)) at.onUpload(FREE);
+    if (g.index) g.index.onUpload(FREE);
+  }
+  if (b !== 'ENV') { mesh.userData.block = b; blockMeshes[b].push(mesh); }
+  world.add(mesh);
+}
+const inUse = new Set(world.children.map((m) => m.geometry));
+gltf.scene.traverse((o) => o.geometry && !inUse.has(o.geometry) && o.geometry.dispose());
+model.clear(); buckets.clear(); USERS.clear(); gltf.scene = gltf.scenes = gltf.parser = null; draco.dispose();   // let the decoded GLB be collected
+console.info('foliage meshes thinned', proxied); window.__nl_t.merge = Math.round(performance.now() - T0);
+const city = await buildCity(scene, { onProgress: (t) => (ldTxt.textContent = t), anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+window.__nl_t.city = Math.round(performance.now() - T0); console.info('city', city.buildings, 'buildings', Math.round(city.tris), 'tris');
+
+// ---------------------------------------------------------------- blocks: labels, bands
+const blocks = {};
+for (const [k, b] of Object.entries(BLK.blocks)) {
+  const [x0, y0, , x1, y1, z1] = b.bounds;
+  const units = Object.entries(UNITS.units).filter(([, u]) => u.block === k).map(([id]) => id);
+  blocks[k] = { ...b, key: k, units, center: B2T((x0 + x1) / 2, (y0 + y1) / 2, z1 / 2), top: B2T((x0 + x1) / 2, (y0 + y1) / 2, z1 + 1),
+    size: Math.max(x1 - x0, y1 - y0) };
+}
+const HERO = { A: V(0.55, 0, 1), B: V(-0.35, 0, 1), C: V(0.5, 0, -1), D: V(-0.5, 0, -1), E: V(-0.55, 0, 1) };
+const labelsEl = $('labels');
+for (const b of Object.values(blocks)) {
+  const el = document.createElement('div'); el.className = 'blabel';
+  const sub = b.units.length ? `${b.floors.length} étages · ${b.units.length} logements / étage courant`
+    : (b.parts ? 'Bâtiment en gradins' : `${b.floors.length} étages`);
+  el.innerHTML = `<b>${b.key}</b><small>Bloc ${b.key} · ${sub}</small>`;
+  el.onclick = () => go({ block: b.key });
+  labelsEl.appendChild(el); b.label = el;
+}
+const band = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xc8a464, transparent: true, opacity: 0.45, depthWrite: false }));
+band.visible = false; scene.add(band);
+function showBand(k, f) {
+  invalidate();
+  if (!k || !f) { band.visible = false; return; }
+  const [x0, y0, , x1, y1] = blocks[k].bounds, z = floorZ(f);
+  band.position.copy(B2T((x0 + x1) / 2, (y0 + y1) / 2, z + 1.5)); band.scale.set(x1 - x0 + 1.2, 3.02, y1 - y0 + 1.2); band.visible = true;
+}
+
+// ---------------------------------------------------------------- floor section (blocks A+B share the vector plan)
+const PI = UNITS.plan_image;
+const planTex = await new THREE.TextureLoader().loadAsync('data/' + PI.file);
+planTex.colorSpace = THREE.SRGBColorSpace; planTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const plan = new THREE.Mesh(new THREE.PlaneGeometry(PI.w, PI.h).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: planTex, transparent: true, alphaTest: 0.5, toneMapped: false }));
+plan.position.copy(P2T(PI.x0 + PI.w / 2, PI.y0 + PI.h / 2)); plan.visible = false; plan.receiveShadow = false; scene.add(plan);
+
+const unitGroup = new THREE.Group(); unitGroup.visible = false; scene.add(unitGroup);
+const C_UNIT = new THREE.Color(0x9aa3b0), C_TOUR = new THREE.Color(0x1f4e8c), C_HOVER = new THREE.Color(0xc8a464);
+const unitMeshes = [];
+for (const [id, u] of Object.entries(UNITS.units)) {
+  const pts = u.poly.map(([x, y]) => new THREE.Vector2(x - 88, -(y - 70.82)));        // shape in XY, rotated to XZ below
+  const shape = new THREE.Shape(pts);
+  const lot = LOTS[id] || {};
+  const base = lot['Visite virtuelle'] ? C_TOUR : C_UNIT;
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false }));
+  const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(u.poly.map(([x, y]) => P2T(x, y, 0))),
+    new THREE.LineBasicMaterial({ color: base, transparent: true, opacity: 0.9 }));
+  const g = new THREE.Group(); g.add(mesh, line); unitGroup.add(g);
+  const cx = u.poly.reduce((s, p) => s + p[0], 0) / u.poly.length, cy = u.poly.reduce((s, p) => s + p[1], 0) / u.poly.length;
+  const el = document.createElement('div'); el.className = 'ulabel hidden' + (lot['Visite virtuelle'] ? ' tour' : ''); el.textContent = id; labelsEl.appendChild(el);
+  Object.assign(mesh.userData, { id, base, line, label: el, anchor: P2T(cx, cy, 0), type: lot.Type || '' });
+  unitMeshes.push(mesh);
+}
+function setFloorSection(f) {
+  const on = !!f;
+  const z = on ? floorZ(f) : 0;
+  cutPlane.constant = on ? z + 1.35 : 1e5;                // architectural section at 1.35 m above the floor
+  plan.visible = unitGroup.visible = on;
+  plan.position.y = z + 0.06; unitGroup.position.y = z + 0.1;
+  renderer.shadowMap.needsUpdate = true;
+  for (const m of unitMeshes) m.userData.label.classList.toggle('hidden', !on);
+}
+
+// ---------------------------------------------------------------- camera flights
+let flight = null;
+// v32 (2026-11-29, user: "il fait genre une cut, c'est pas une animation"): the camera now SWINGS around the residence
+// (its offset to the target is interpolated in azimuth / elevation / distance, not in a straight line), lasts 2-3.4 s
+// depending on the move, eases in and out gently, and never skips: a slow frame (shader warm-up, panel layout) pauses
+// the clock instead of jumping ahead. Reduced-motion users get a short, plain glide (1.2 s) instead of a cut.
+const sph = (o) => { const r = o.length(); return { r, az: Math.atan2(o.x, o.z), el: Math.asin(Math.max(-1, Math.min(1, o.y / Math.max(r, 1e-6)))) }; };
+function fly(pos, target, dur) {
+  const p0 = camera.position.clone(), t0 = controls.target.clone();
+  const a = sph(p0.clone().sub(t0)), b = sph(pos.clone().sub(target));
+  let daz = b.az - a.az; daz -= Math.round(daz / (2 * Math.PI)) * 2 * Math.PI;           // shortest way round
+  const travel = p0.distanceTo(pos) + t0.distanceTo(target);
+  const auto = Math.min(3.4, Math.max(2.0, 1.7 + 0.45 * Math.abs(daz) + travel / 450));
+  const d = REDUCED ? 1.2 : dur === undefined ? auto : Math.max(dur, 0.6);
+  flight = { p0, t0, p1: pos, t1: target, a, b, daz, el: 0, last: 0, d: d * 1000, swing: !REDUCED,
+    lift: REDUCED ? 0 : Math.min(30, 0.12 * p0.distanceTo(pos)) };                         // small arc over the roofs
+  invalidate();
+}
+const ease = (t) => 0.5 - 0.5 * Math.cos(Math.PI * t);                                 // gentle in and out
+const O_ = new THREE.Vector3();
+function stepFlight(now) {
+  if (!flight) return;
+  const f = flight;
+  if (f.last) f.el += Math.min(now - f.last, 34); f.last = now;                         // a long frame does not make the camera jump
+  const k = Math.min(1, f.el / f.d), e = ease(k);
+  controls.target.lerpVectors(f.t0, f.t1, e);
+  if (f.swing) {
+    const r = Math.exp(Math.log(Math.max(f.a.r, 1)) * (1 - e) + Math.log(Math.max(f.b.r, 1)) * e);
+    const az = f.a.az + f.daz * e, el = f.a.el + (f.b.el - f.a.el) * e;
+    O_.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(r);
+    camera.position.copy(controls.target).add(O_);
+  } else camera.position.lerpVectors(f.p0, f.p1, e);
+  camera.position.y += Math.sin(Math.PI * e) * f.lift;
+  if (k >= 1) { camera.position.copy(f.p1); controls.target.copy(f.t1); flight = null; }
+}
+controls.addEventListener('start', () => { flight = null; });                           // the user grabs the camera: stop the flight there
+const HOME = { pos: V(105, 215, 175), target: V(-26, 8, -28) };
+function heroView(k) {
+  const b = blocks[k], d = HERO[k].clone().normalize(), dist = b.size * (MOBILE ? 4.0 : 2.0) + (MOBILE ? 45 : 30);
+  return { pos: b.center.clone().addScaledVector(d, dist).add(V(0, 28, 0)), target: b.center.clone().add(V(0, 4, 0)) };
+}
+function floorView(f) {                                       // oblique top view of the A+B section, from the street side
+  const z = floorZ(f), t = P2T(85, 60, z);
+  // phone (portrait): look along the building so its 70 m length runs up the screen
+  return { pos: t.clone().add(MOBILE ? V(52, 118, 4) : V(6, 62, 44)), target: t };
+}
+
+// ---------------------------------------------------------------- UI state
+const state = { block: null, floor: null, unit: null, type: null };
+let tourOpen = null, tourPushed = false, lmMode = false, lmCur = null;
+const panel = $('panel'), sheet = $('sheet');
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1)), s = {};
+  if (blocks[h.get('bloc')]) s.block = h.get('bloc');
+  const f = +h.get('etage'); if (s.block && blocks[s.block].floors.includes(f)) s.floor = f;
+  if (s.floor && UNITS.units[h.get('appt')]) s.unit = h.get('appt');
+  if (s.unit && h.get('visite') === '1' && (LOTS[s.unit] || {})['Visite virtuelle']) s.tour = true;
+  return s;
+}
+function writeHash(push = false) {
+  const h = new URLSearchParams();
+  if (state.block) h.set('bloc', state.block); if (state.floor) h.set('etage', state.floor); if (state.unit) h.set('appt', state.unit);
+  if (tourOpen) h.set('visite', '1');
+  const t = h.toString(), url = t ? '#' + t : location.pathname + location.search;
+  push ? history.pushState(null, '', url) : history.replaceState(null, '', url);
+}
+function applyOffset() {                                   // phone: the bottom sheet covers the lower half -> lift the view
+  if (MOBILE && state.block) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.22, innerWidth, innerHeight);
+  else camera.clearViewOffset();
+}
+function go(s, jump = false) {
+  if (s && s.block && lmMode) setLandmarkMode(false);
+  const prev = { ...state };
+  const { tour: _t, ...ss } = s; Object.assign(state, { block: null, floor: null, unit: null }, ss);
+  if (state.block !== prev.block) state.type = null;
+  const k = state.block, f = state.floor;
+  const section = f && (k === 'A' || k === 'B');
+  setFloorSection(section ? f : null);
+  showBand(!section && k && f ? k : null, f);
+  for (const b of Object.values(blocks)) {
+    b.label.classList.toggle('hidden', !!section);
+    b.label.classList.toggle('dim', !!k && b.key !== k);
+  }
+  renderCrumbs(); renderPanel(); renderSheet(); paintUnits(); writeHash(); applyOffset(); invalidate();
+  if (jump) {                                               // deep link: place the camera directly
+    const v = section ? floorView(f) : k ? heroView(k) : HOME;
+    camera.position.copy(v.pos); controls.target.copy(v.target); flight = null; invalidate(); return;
+  }
+  if (state.unit) return;                                   // keep the camera when opening a sheet
+  if (section && prev.floor !== f) { const v = floorView(f); fly(v.pos, v.target); }
+  else if (!f && k && (prev.block !== k || prev.floor)) { const v = heroView(k); fly(v.pos, v.target); }
+  else if (!k && (prev.block || prev.floor)) fly(HOME.pos.clone(), HOME.target.clone(), 2.0);
+}
+function renderCrumbs() {
+  const c = $('crumbs'); c.innerHTML = '';
+  const add = (t, s) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => go(s); c.appendChild(b); };
+  if (!state.block) return;
+  add('Résidence', {});
+  add('Bloc ' + state.block, { block: state.block });
+  if (state.floor) add(`Étage ${state.floor}`, { block: state.block, floor: state.floor });
+  if (state.unit) add(state.unit, { block: state.block, floor: state.floor, unit: state.unit });
+}
+function renderPanel() {
+  const k = state.block;
+  panel.classList.toggle('hidden', !k); panel.classList.toggle('section', !!(state.floor && (k === 'A' || k === 'B')));
+  if (!k) return;
+  const b = blocks[k];
+  $('p-eyebrow').textContent = 'NEW LINE Résidence';
+  $('p-title').textContent = 'Bloc ' + k;
+  $('p-sub').textContent = b.parts
+    ? 'Bâtiment en gradins : E1 13 étages, E2 14 étages, E3 15 étages, au-dessus du rez-de-chaussée commercial.'
+    : `Rez-de-chaussée commercial, ${b.floors.length} étages d'habitation${b.penthouse ? ' et penthouses avec piscines privées sur le toit' : ''}.`;
+  const fl = $('floors'); fl.innerHTML = '<div class="lbl">Choisir un étage</div>';
+  for (const f of [...b.floors].reverse()) {
+    const btn = document.createElement('button'); btn.textContent = f; btn.className = f === state.floor ? 'on' : '';
+    btn.onclick = () => go({ block: k, floor: f });
+    btn.onmouseenter = () => { if (!state.floor && !MOBILE) showBand(k, f); };
+    btn.onmouseleave = () => { if (!state.floor) showBand(null); };
+    fl.appendChild(btn);
+  }
+  const section = state.floor && (k === 'A' || k === 'B');
+  $('filters').classList.toggle('hidden', !section);
+  if (section) {
+    const chips = $('type-chips'); chips.innerHTML = '';
+    const types = [...new Set(unitMeshes.map((m) => m.userData.type).filter(Boolean))].sort();
+    for (const t of ['Tous', ...types]) {
+      const c = document.createElement('button'); c.textContent = t;
+      c.className = (state.type || 'Tous') === t ? 'on' : '';
+      c.onclick = () => { state.type = t === 'Tous' ? null : t; renderPanel(); paintUnits(); };
+      chips.appendChild(c);
+    }
+  }
+  $('p-note').textContent = section
+    ? `Coupe de l'étage ${state.floor} sur le plan vectoriel de l'étage courant (blocs A et B). Les étages concernés par ce plan sont à confirmer par Sopimem. Touchez un appartement pour sa fiche ; en bleu : visite virtuelle disponible.`
+    : (k === 'A' || k === 'B' ? "Choisissez un étage pour voir la coupe et les appartements." :
+      'Le découpage des appartements de ce bloc sera ajouté dès réception des plans.');
+}
+function fact(dt, v, fallback = 'Information à venir') {
+  return `<dt>${dt}</dt><dd class="${v ? '' : 'na'}">${v || fallback}</dd>`;
+}
+function renderSheet() {
+  const id = state.unit;
+  sheet.classList.toggle('hidden', !id); document.body.classList.toggle('has-sheet', !!id);
+  if (!id) return;
+  const lot = LOTS[id] || {}, u = UNITS.units[id];
+  $('s-eyebrow').textContent = `Bloc ${u.block} · étage ${state.floor}`;
+  $('s-title').textContent = `Appartement ${id}${lot.Type ? ' · ' + lot.Type : ''}`;
+  $('s-facts').innerHTML = fact('Type', lot.Type) + fact('Orientation', lot.Orientation)
+    + fact('Étage', `${state.floor} (plan de l'étage courant)`) + fact('Surface', lot.Surface)
+    + fact('Disponibilité', lot['Disponibilité'], 'À confirmer') + fact('Prix', lot.Prix, 'Sur demande') + fact('Plan 2D', lot['Plan 2D']);
+  $('s-rooms').textContent = 'Pièces (plan) : ' + u.rooms + '.';
+  const act = $('s-actions');
+  act.innerHTML = lot['Visite virtuelle']
+    ? '<button class="btn primary" id="s-enter">Entrer · visite virtuelle</button>'
+    : '<span class="btn ghost">Visite bientôt disponible</span>';
+  if (lot['Visite virtuelle']) $('s-enter').onclick = () => enterTour(id);
+  const msg = `Bonjour, je suis intéressé(e) par l'appartement ${id}${lot.Type ? ' (' + lot.Type + ')' : ''}, bloc ${u.block}, étage ${state.floor}, de la résidence NEW LINE à Bab Ezzouar. Pouvez-vous me donner plus d'informations ?`;
+  act.insertAdjacentHTML('beforeend', `<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${WA_NUM}?text=${encodeURIComponent(msg)}">Demander des informations · WhatsApp</a>`);
+}
+
+// ---------------------------------------------------------------- picking
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tip = $('tip');
+let hovered = null, down = null;
+function pick(e, list) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects(list, false)[0] || null;
+}
+function paintUnits() {
+  invalidate();
+  for (const m of unitMeshes) {
+    const d = m.userData, match = !state.type || d.type === state.type;
+    const hot = hovered === m || state.unit === d.id;
+    m.material.color.copy(hot ? C_HOVER : d.base); d.line.material.color.copy(hot ? C_HOVER : d.base);
+    m.material.opacity = !match ? 0.04 : hot ? 0.5 : 0.22; d.line.material.opacity = match ? 0.95 : 0.2;
+    d.label.style.opacity = match ? 1 : 0.3;
+  }
+}
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointermove', (e) => {
+  if (!unitGroup.visible || e.pointerType === 'touch') return;
+  const h = pick(e, unitMeshes), m = h ? h.object : null;
+  if (m !== hovered) { hovered = m; paintUnits(); canvas.style.cursor = m ? 'pointer' : ''; }
+  if (m) { tip.classList.remove('hidden'); tip.style.left = e.clientX + 'px'; tip.style.top = e.clientY + 'px';
+    tip.textContent = `${m.userData.id} · ${m.userData.type}${(LOTS[m.userData.id] || {})['Visite virtuelle'] ? ' · visite disponible' : ''}`; }
+  else tip.classList.add('hidden');
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+  if (unitGroup.visible) {
+    const h = pick(e, unitMeshes);
+    if (h) { go({ block: UNITS.units[h.object.userData.id].block === state.block ? state.block : state.block, floor: state.floor, unit: h.object.userData.id }); return; }
+  }
+  if (!state.floor) {                                           // tap a building to select it
+    const all = Object.values(blockMeshes).flat();
+    const h = pick(e, all);
+    if (h && h.object.userData.block && h.object.userData.block !== state.block) go({ block: h.object.userData.block });
+  }
+});
+$('home').onclick = () => go({});
+$('p-close').onclick = () => go({});
+$('s-close').onclick = () => go({ block: state.block, floor: state.floor });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && tourOpen) { $('tour-back').click(); return; } if (e.key === 'Escape') go(state.unit ? { block: state.block, floor: state.floor } : state.floor ? { block: state.block } : {}); });
+
+// ---------------------------------------------------------------- loop
+const tmp = new THREE.Vector3();
+function place(el, p) {
+  tmp.copy(p).project(camera);
+  const vis = tmp.z < 1 && Math.abs(tmp.x) < 1.1 && Math.abs(tmp.y) < 1.1;
+  el.style.display = vis ? '' : 'none';
+  if (vis) el.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * innerWidth}px, ${(-tmp.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+}
+function placeUnit(el, p) {
+  tmp.copy(p).project(camera);
+  el.style.left = (tmp.x * 0.5 + 0.5) * innerWidth + 'px'; el.style.top = (-tmp.y * 0.5 + 0.5) * innerHeight + 'px';
+}
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; applyOffset(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); if (composer) composer.setSize(innerWidth, innerHeight); invalidate();
+});
+camera.position.copy(HOME.pos).add(V(60, 80, 120)); controls.target.copy(HOME.target);
+controls.addEventListener('change', invalidate);
+// adaptive resolution: if frames take > 36 ms while moving, render fewer pixels (back up when it is fast again)
+const MAX_DPR = Math.min(devicePixelRatio, MOBILE || TOUCH ? 1.5 : 2);
+let rscale = 1, lastF = 0, accF = 0, nF = 0;
+// v32 detail by distance for modest GPUs: when the adaptive scale has dropped to 70 % or less, the neighbourhood beyond 2.6 km
+// is not drawn (except in the wide landmark view) and the soft shadows are off (useAO). Full detail everywhere on fast GPUs.
+function applyTier() {
+  const low = rscale <= 0.7;
+  // 'Encore plus vert' (157 000 trees): on modest GPUs trees stop at 900 m (2.2 km in the wide view); buildings unchanged
+  for (const m of city.group.children) if (m.userData.cityDist !== undefined) m.visible = !(low && (m.userData.tree ? m.userData.cityDist > (lmMode ? 2200 : 900) : !lmMode && m.userData.cityDist > 2600));
+  invalidate();
+}
+function adapt(now) {
+  if (lastF && now - lastF < 150) { accF += now - lastF; nF++; }
+  lastF = now;
+  if (nF < 12) return;
+  const ms = accF / nF; accF = nF = 0;
+  const prev = rscale;
+  if (ms > 36 && rscale > 0.5) rscale = Math.max(0.5, rscale - (ms > 60 ? 0.25 : 0.15));
+  else if (ms < 19 && rscale < 1) rscale = Math.min(1, rscale + 0.1);
+  if (rscale !== prev) { renderer.setPixelRatio(MAX_DPR * rscale); renderer.setSize(innerWidth, innerHeight, false); }
+  if (composer && rscale >= 0.99 && prev < 0.99) { composer.setPixelRatio(MAX_DPR); composer.setSize(innerWidth, innerHeight); }
+  if (rscale !== prev) applyTier();
+}
+// ---------------------------------------------------------------- v32: Algiers landmarks (positions from OpenStreetMap)
+// A label per landmark; off-screen ones stick to the screen edge with an arrow (direction). The card states what is really
+// visible from block A, floor by floor (line of sight computed by tools/make_landmarks.py), with a real drone frame.
+const LM = (city.landmarks || []).map((l) => ({ ...l, p3: V(l.pos[0], l.pos[2], -l.pos[1]) }));
+const CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+const PHOTO = {
+  mosquee: ['assets/img/reperes/drone_mosquee_baie.jpg', 'Image réelle du drone (16/11/2026), prise à 84 m au-dessus du site : la résidence en chantier, le minaret et la baie.'],
+  mer: ['assets/img/reperes/drone_baie.jpg', "Image réelle du drone (16/11/2026), prise à 110 m au-dessus du site : la baie d'Alger."],
+};
+const KM = (m) => (m / 1000).toFixed(1).replace('.', ',') + ' km';
+// Bay label: pinned on the water just off the NEAREST shore (about 400 m out), searched on the terrain around the direction of
+// the bay, instead of a point 3.7 km out that was often outside the frame.
+{ const sea = LM.find((l) => l.id === 'mer');
+  if (sea && city.zAt) {
+    const a0 = Math.atan2(sea.pos[1] - 10.7, sea.pos[0] - 15.5), zs = city.zAt(sea.pos[0], sea.pos[1]); let best = null;
+    for (let da = -0.7; da <= 0.7; da += 0.05) {
+      const dx = Math.cos(a0 + da), dy = Math.sin(a0 + da);
+      for (let r = 400; r < 6000; r += 25) {
+        const x = 15.5 + dx * r, y = 10.7 + dy * r;
+        if (city.zAt(x, y) < zs + 3) { if (!best || r < best.r) best = { r, x: x + dx * 400, y: y + dy * 400 }; break; }
+      }
+    }
+    if (best) sea.p3 = V(best.x, zs + 8, -best.y);
+  } }
+for (const l of LM) {
+  const el = document.createElement('div'); el.className = 'llabel hidden';
+  el.innerHTML = `<span>${l.short}</span><small>${KM(l.dist_m)}</small>`;
+  el.onclick = () => showLandmark(l.id); labelsEl.appendChild(el); l.el = el;
+}
+const A3 = V(15.5, 30, -10.7);                                  // block A (three.js coordinates)
+const nlMark = document.createElement('div'); nlMark.className = 'llabel hidden'; nlMark.innerHTML = '<span style="background:#14171c">NEW LINE</span>';
+nlMark.onclick = () => $('wide').click(); labelsEl.appendChild(nlMark);
+function floorsText(v) {
+  const fl = ['1', '4', '7', '10', '13', '15'].filter((f) => v[f] > 0);
+  if (!fl.length) return null;
+  const part = fl.some((f) => v[f] < 5);
+  return `à partir du ${fl[0] === '1' ? '1er' : fl[0] + 'e'} étage${part ? ', depuis une partie de la façade seulement' : ''}`;
+}
+// Wide view framed so that the residence AND every landmark are on screen with their label (searched around the residence,
+// closest camera that fits, for the current screen shape); falls back to the old framing.
+function wideView() {
+  const c = new THREE.Vector3(); LM.forEach((l) => c.add(l.p3)); c.multiplyScalar(1 / Math.max(1, LM.length)); c.y = 0;
+  const d = A3.clone().setY(0).sub(c).normalize();
+  const old = { pos: A3.clone().addScaledVector(d, MOBILE ? 2600 : 1900).add(V(0, MOBILE ? 1700 : 1150, 0)), target: A3.clone().lerp(c, 0.42).setY(0) };
+  const cam = camera.clone(); cam.clearViewOffset(); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  const pts = [A3.clone().setY(40), ...LM.map((l) => l.p3)], P = new THREE.Vector3();
+  for (const dist of [1900, 2400, 3000, 3700, 4500, 5500, 6500]) {
+    let best = null;
+    for (let az = 0; az < 360; az += 7.5) {
+      const a = (az * Math.PI) / 180, dir = V(Math.sin(a), 0, Math.cos(a));
+      for (const tl of [0.25, 0.4, 0.55]) {
+        const target = A3.clone().setY(0).addScaledVector(dir, -dist * tl);
+        const pos = A3.clone().addScaledVector(dir, dist).add(V(0, dist * 0.62, 0));
+        cam.position.copy(pos); cam.lookAt(target); cam.updateMatrixWorld();
+        let ok = true, spread = 0;
+        for (const p of pts) { P.copy(p).project(cam); if (P.z > 1 || Math.abs(P.x) > 0.84 || P.y > 0.72 || P.y < -0.85) { ok = false; break; } spread += Math.abs(P.x); }
+        if (ok && (!best || spread > best.spread)) best = { pos, target, spread };
+      }
+    }
+    if (best) return best;
+  }
+  return old;
+}
+function setLandmarkMode(on) {
+  lmMode = on;                                               // landmark labels: placeLandmarks() shows them (pinned) in all views
+  for (const b of Object.values(blocks)) b.label.style.visibility = on ? 'hidden' : '';     // one marker for the residence in the wide view
+  nlMark.classList.toggle('hidden', !on);
+  $('wide').textContent = on ? 'Revenir à la résidence' : "Vue élargie · repères d'Alger";
+  applyTier();
+  if (!on) { $('lm').classList.add('hidden'); lmCur = null; }
+  invalidate();
+}
+function showLandmark(id) {
+  const l = LM.find((x) => x.id === id); if (!l) return;
+  if (!lmMode) { go({}); setLandmarkMode(true); }
+  lmCur = id; const v = l.visible, cour = floorsText(v.cour), rue = floorsText(v.rue);
+  $('lm-eyebrow').textContent = 'Repère · Alger'; $('lm-title').textContent = l.name;
+  $('lm-facts').innerHTML = `<dt>Distance</dt><dd>${KM(l.dist_m)}</dd><dt>Direction</dt><dd>${CARD[Math.round(l.bearing / 22.5) % 16]} (cap ${l.bearing}°)</dd>`;
+  const line = (lab, t, ang) => `<div>${lab} : ${t ? `<b class="ok">visible ${t}</b>` : `<b class="no">non visible</b>${ang > 80 ? ' (hors du champ de cette façade)' : ' (masqué par les bâtiments)'}`}</div>`;
+  const roof = v.cour.toit || v.rue.toit;
+  $('lm-vis').innerHTML = `<div class="eyebrow">Depuis le bloc A</div>${line('Façade côté cour', cour, v.cour.angle_facade)}${line('Façade côté rue', rue, v.rue.angle_facade)}`
+    + `<div>Toit et penthouses : <b class="${roof ? 'ok' : 'no'}">${roof ? 'visible' : 'non visible'}</b></div>`
+    + `<div class="note">Calcul de ligne de vue sur la maquette (relief et bâtiments). ${l.note}</div>`;
+  const ph = PHOTO[id]; $('lm-photo').innerHTML = ph ? `<img src="${ph[0]}" alt="" loading="lazy"><figcaption>${ph[1]}</figcaption>` : '';
+  $('lm-actions').innerHTML = '<button class="btn primary" id="lm-high">Voir depuis un point plus haut</button><button class="btn ghost" id="lm-wide" style="cursor:pointer">Vue élargie</button>';
+  const d = l.p3.clone().sub(A3).setY(0).normalize();
+  $('lm-high').onclick = () => fly(A3.clone().addScaledVector(d, -260).add(V(0, 190, 0)), A3.clone().lerp(l.p3, 0.5).setY(l.p3.y * 0.3));
+  $('lm-wide').onclick = () => { const w = wideView(); fly(w.pos, w.target); };
+  $('lm-src').textContent = 'Source : ' + l.source + '.';
+  $('lm').classList.remove('hidden'); sheet.classList.add('hidden');
+  fly(A3.clone().addScaledVector(d, -520).add(V(0, 330, 0)), A3.clone().lerp(l.p3, 0.45).setY(0), 2.0);
+}
+$('wide').onclick = () => {
+  if (lmMode) { setLandmarkMode(false); fly(HOME.pos.clone(), HOME.target.clone(), 1.8); return; }
+  go({}); setLandmarkMode(true); const w = wideView(); fly(w.pos, w.target, 2.2);
+};
+$('lm-close').onclick = () => { $('lm').classList.add('hidden'); lmCur = null; };
+function placeLandmarks() {
+  // v32 (2026-11-29, user: labels "pas épinglés dans l'environnement"): the labels are pinned on the landmark itself (stem + dot)
+  // in EVERY exterior view, not only in the wide view. Outside the wide view an off-screen landmark is simply not shown
+  // (no edge arrows), and they are hidden in the floor section and during a tour.
+  const W = innerWidth, H = innerHeight, m = 24;
+  if (!lmMode) {
+    const show = !tourOpen && !(state.floor && (state.block === 'A' || state.block === 'B'));
+    for (const l of LM) {
+      tmp.copy(l.p3).project(camera);
+      const x = (tmp.x * 0.5 + 0.5) * W, y = (-tmp.y * 0.5 + 0.5) * H;
+      const on = show && tmp.z < 1 && x > m && x < W - m && y > 70 && y < H - 20;
+      l.el.classList.toggle('hidden', !on); l.el.classList.remove('edge');
+      if (on) l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    }
+    return;
+  }
+  tmp.copy(A3).setY(62).project(camera);
+  nlMark.style.transform = `translate(${(tmp.x * 0.5 + 0.5) * innerWidth}px, ${(-tmp.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -100%)`;
+  nlMark.style.display = tmp.z < 1 ? '' : 'none';
+  for (const l of LM) {
+    l.el.classList.remove('hidden');
+    tmp.copy(l.p3).project(camera);
+    let x = (tmp.x * 0.5 + 0.5) * W, y = (-tmp.y * 0.5 + 0.5) * H; const behind = tmp.z > 1;
+    if (behind) { x = W - x; y = H - y; }
+    const off = behind || x < m || x > W - m || y < 70 || y > H - 20;
+    l.el.classList.toggle('edge', off);
+    if (off) {                                                  // clamp to the screen edge, arrow towards the landmark
+      const cx = W / 2, cy = H / 2; let dx = x - cx, dy = y - cy; if (behind) { dx *= 50; dy *= 50; }
+      const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-6), (H / 2 - 100) / Math.abs(dy || 1e-6));
+      x = cx + dx * k; y = cy + dy * k; l.el.style.setProperty('--rot', (Math.atan2(dy, dx) * 180) / Math.PI + 'deg');
+      l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    } else l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+  }
+}
+
+// v32: ground-truth ambient occlusion (GTAO) = soft shade under the balconies and at the foot of the walls. Desktop GPUs only;
+// switched off automatically when the frame rate drops (adaptive scale < 1), on touch devices and in the floor section.
+let composer = null, aoWanted = !TOUCH && !MOBILE && !/noao/.test(location.search);
+function buildComposer() {
+  const w = innerWidth, h = innerHeight, pr = renderer.getPixelRatio();
+  const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { samples: 4, type: THREE.HalfFloatType });
+  composer = new EffectComposer(renderer, rt); composer.setPixelRatio(pr); composer.setSize(w, h);
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = new GTAOPass(scene, camera, w, h); ao.blendIntensity = 0.9;
+  ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.2, thickness: 1.2, scale: 1.15, samples: 12, screenSpaceRadius: false });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  composer.addPass(ao); composer.addPass(new OutputPass());
+}
+if (aoWanted) { try { buildComposer(); } catch (e) { console.warn('AO off', e); composer = null; } }
+const useAO = () => composer && rscale >= 0.99 && !(state.floor && (state.block === 'A' || state.block === 'B'));
+window.__nl_ao = () => !!useAO();
+function loop(now) {
+  const moving = !!flight; stepFlight(now);
+  const changed = controls.update();
+  if (!(dirty || moving || changed)) { lastF = 0; return; }       // nothing moves: no frame (battery, GPU)
+  dirty = false; adapt(now);
+  if (useAO()) composer.render(); else renderer.render(scene, camera);   // labels after the render: camera matrices are up to date
+  for (const b of Object.values(blocks)) { b.label.style.left = '0'; b.label.style.top = '0'; place(b.label, b.top); }
+  if (unitGroup.visible) for (const m of unitMeshes) placeUnit(m.userData.label, m.userData.anchor.clone().setY(unitGroup.position.y));
+  placeLandmarks();
+}
+renderer.setAnimationLoop(loop);
+window.__nl_scale = () => rscale;
+
+// ---------------------------------------------------------------- step 5: "Entrer" -> the apartment tour in the same page
+// The camera dives towards the apartment, a short fade, then the existing web tour (visites/<APT>/) opens on top;
+// the 3D is paused while the tour runs (GPU and battery). "Retour" (or the phone's back button) returns to the floor.
+function enterTour(id, instant = false) {
+  const lot = LOTS[id]; if (!lot || !lot['Visite virtuelle'] || tourOpen) return;
+  if (instant) { openTour(id, false); return; }
+  if (REDUCED) { openTour(id); return; }
+  const m = unitMeshes.find((x) => x.userData.id === id), a = m.userData.anchor.clone().setY(floorZ(state.floor) + 1.5);
+  fly(a.clone().add(MOBILE ? V(14, 16, 0) : V(0, 14, 11)), a, 1.1);
+  setTimeout(() => $('fade').classList.add('on'), 750);
+  setTimeout(() => openTour(id), 1250);
+}
+function openTour(id, push = true) {
+  tourOpen = id; tourPushed = push;
+  $('tour-frame').src = (LOTS[id] || {})['Visite virtuelle'] + '?v=20261128';
+  $('tour-back-t').textContent = state.floor ? `Retour à l'étage ${state.floor}` : 'Retour';
+  $('tour').classList.remove('hidden'); renderer.setAnimationLoop(null);
+  writeHash(push);
+  setTimeout(() => $('fade').classList.remove('on'), 200);
+}
+function closeTour() {
+  if (!tourOpen) return;
+  tourOpen = null; tourPushed = false;
+  $('tour').classList.add('hidden'); $('tour-frame').src = 'about:blank';
+  renderer.setAnimationLoop(loop); invalidate();
+  if (state.floor) { const v = floorView(state.floor); fly(v.pos, v.target, 1.2); }
+  writeHash();
+}
+$('tour-back').onclick = () => (tourPushed ? history.back() : closeTour());     // back = the phone's back button too
+renderer.shadowMap.needsUpdate = true;
+ldTxt.textContent = 'Derniers réglages…';
+try {                                                        // v32: no hitch on the first camera move
+  await renderer.compileAsync(scene, camera);
+  const keep = [camera.position.clone(), controls.target.clone()];
+  for (const [px, py, pz, tx, ty, tz] of [[105, 215, 175, -26, 8, -28], [-216, 215, -28, -26, 8, -28], [-26, 215, -218, -26, 8, -28], [164, 215, -28, -26, 8, -28], [75, 9, 85, 5, 22, -10], [-60, 9, 88, -90, 22, -10], [-170, 60, -120, 15, 20, -10], [1500, 1150, 1700, -600, 0, -900], [-2000, 1150, 600, -600, 0, -900]]) {
+    camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld();
+    if (composer) composer.render(); else renderer.render(scene, camera);
+  }
+  camera.position.copy(keep[0]); controls.target.copy(keep[1]); controls.update();
+} catch (e) { console.warn('warm-up skipped', e); }
+$('loader').classList.add('out'); window.__nl_t.ready = Math.round(performance.now() - T0);
+const start = readHash();
+if (start.block) go(start, true); else fly(HOME.pos.clone(), HOME.target.clone(), 2.4);
+if (start.tour) enterTour(start.unit, true);
+function onNav() {
+  const s = readHash();
+  if (!s.tour && tourOpen) closeTour();
+  if (s.block !== state.block || s.floor !== state.floor || s.unit !== state.unit) go(s);
+  if (s.tour && !tourOpen) enterTour(s.unit, true);
+}
+addEventListener('hashchange', onNav); addEventListener('popstate', onNav);
+window.__nl_city = city;
+window.__nl_lm = { showLandmark, setLandmarkMode, wide: () => $('wide').click() };
+window.__nl = { go, state, scene, camera, controls, renderer, enterTour, closeTour, tour: () => tourOpen };       // debug hook for QA
