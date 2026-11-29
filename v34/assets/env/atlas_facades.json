@@ -1,0 +1,33 @@
+{
+ "tile_m": [
+  6.0,
+  3.0
+ ],
+ "cols": 4,
+ "rows": 8,
+ "facades": [
+  "slab_cream",
+  "slab_cream_bordeaux",
+  "slab_beige_loggia",
+  "slab_white_bordeaux",
+  "tower_white",
+  "tower_bands",
+  "house_brick",
+  "house_brick_part",
+  "house_beige",
+  "house_white",
+  "house_pink",
+  "house_yellow",
+  "ground_shop",
+  "warehouse_metal",
+  "warehouse_blue",
+  "school_cream"
+ ],
+ "roofs": [
+  "roof_terrace",
+  "roof_terrace_tanks",
+  "roof_tiles",
+  "roof_metal"
+ ],
+ "roof_tile_m": 12.0
+}
