@@ -1,0 +1,9 @@
+﻿Bâtiment;Étage;Numéro d'appartement;Type;Surface;Orientation;Disponibilité;Prix;Plan 2D;Visite virtuelle
+A;courant;A-1;F4;;Ouest-Sud-Ouest (côté cour);;;;visites/A1/index.html
+A;courant;A-2;F4;;Est-Nord-Est (côté rue);;;;
+A;courant;A-3;F4;;Est-Nord-Est (côté rue);;;;visites/A3/index.html
+A;courant;A-4;F5;;Deux façades (cour et rue, extrémité biseautée);;;;
+B;courant;B-1;F4;;Deux façades (cour et rue, extrémité);;;;
+B;courant;B-2;F3;;Ouest-Sud-Ouest (côté cour);;;;
+B;courant;B-3;F4;;Ouest-Sud-Ouest (côté cour);;;;
+B;courant;B-4;F3;;Est-Nord-Est (côté rue);;;;

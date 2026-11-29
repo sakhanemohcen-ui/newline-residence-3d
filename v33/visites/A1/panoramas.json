@@ -1,0 +1,199 @@
+{
+ "apartment": "A1",
+ "floor": 7,
+ "panoramas": [
+  {
+   "id": "PANORAMA_A1_LIVING_ROOM_BALCONY_01",
+   "apartment": "A1",
+   "room": "Séjour + balcon",
+   "windows": [
+    "W04"
+   ],
+   "projection": "360_equirect",
+   "recommended_resolution": "8192x4096 (2:1)",
+   "heading_deg_centre": 256.0,
+   "heading_note": "image centre (u=0.5) = compass bearing 256 deg = straight out of the rear (courtyard) facade",
+   "capture_blender_m": [
+    4.1,
+    20.72,
+    25.55
+   ],
+   "capture_unreal_cm": [
+    410.0,
+    -2072.0,
+    2555.0
+   ],
+   "capture_height_above_floor_m": 1.55,
+   "floor": 7,
+   "portal": "dome",
+   "image": "07_phase3\\04_panoramas\\placeholders\\PANORAMA_A1_LIVING_ROOM_BALCONY_01.png",
+   "image_kind": "PLACEHOLDER",
+   "blender_objects": {
+    "portal": "PORTAL_PANORAMA_A1_LIVING_ROOM_BALCONY_01",
+    "capture": "CAPTURE_PANORAMA_A1_LIVING_ROOM_BALCONY_01",
+    "material": "PANO_PANORAMA_A1_LIVING_ROOM_BALCONY_01"
+   },
+   "photo_file": "real_photos/PANORAMA_A1_LIVING_ROOM_BALCONY_01.jpg",
+   "legacy_id": "PANORAMA_A1_SEJOUR_BALCON_01",
+   "facing": 1,
+   "facade_y_blender": 21.21,
+   "bay_blender": [
+    19.91,
+    2.3,
+    6.3
+   ]
+  },
+  {
+   "id": "PANORAMA_A1_KITCHEN_WINDOW_01",
+   "apartment": "A1",
+   "room": "Cuisine",
+   "windows": [
+    "W00"
+   ],
+   "projection": "180_equirect",
+   "recommended_resolution": "6000x6000 (1:1, 180 deg equirect)",
+   "heading_deg_centre": 256.0,
+   "heading_note": "image centre (u=0.5) = compass bearing 256 deg = straight out of the rear (courtyard) facade",
+   "capture_blender_m": [
+    7.06,
+    20.87,
+    25.55
+   ],
+   "capture_unreal_cm": [
+    706.0,
+    -2087.0,
+    2555.0
+   ],
+   "capture_height_above_floor_m": 1.55,
+   "floor": 7,
+   "portal": "plane",
+   "image": "07_phase3\\04_panoramas\\placeholders\\PANORAMA_A1_KITCHEN_WINDOW_01.png",
+   "image_kind": "PLACEHOLDER",
+   "blender_objects": {
+    "portal": "PORTAL_PANORAMA_A1_KITCHEN_WINDOW_01",
+    "capture": "CAPTURE_PANORAMA_A1_KITCHEN_WINDOW_01",
+    "material": "PANO_PANORAMA_A1_KITCHEN_WINDOW_01"
+   },
+   "photo_file": "real_photos/PANORAMA_A1_KITCHEN_WINDOW_01.jpg",
+   "legacy_id": "PANORAMA_A1_CUISINE_FENETRE_01",
+   "facing": 1,
+   "facade_y_blender": 21.21,
+   "bay_blender": null
+  },
+  {
+   "id": "PANORAMA_A1_BEDROOM_01_WINDOW",
+   "apartment": "A1",
+   "room": "Chambre 1",
+   "windows": [
+    "W01"
+   ],
+   "projection": "180_equirect",
+   "recommended_resolution": "6000x6000 (1:1, 180 deg equirect)",
+   "heading_deg_centre": 256.0,
+   "heading_note": "image centre (u=0.5) = compass bearing 256 deg = straight out of the rear (courtyard) facade",
+   "capture_blender_m": [
+    10.59,
+    20.87,
+    25.55
+   ],
+   "capture_unreal_cm": [
+    1059.0,
+    -2087.0,
+    2555.0
+   ],
+   "capture_height_above_floor_m": 1.55,
+   "floor": 7,
+   "portal": "plane",
+   "image": "07_phase3\\04_panoramas\\placeholders\\PANORAMA_A1_BEDROOM_01_WINDOW.png",
+   "image_kind": "PLACEHOLDER",
+   "blender_objects": {
+    "portal": "PORTAL_PANORAMA_A1_BEDROOM_01_WINDOW",
+    "capture": "CAPTURE_PANORAMA_A1_BEDROOM_01_WINDOW",
+    "material": "PANO_PANORAMA_A1_BEDROOM_01_WINDOW"
+   },
+   "photo_file": "real_photos/PANORAMA_A1_BEDROOM_01_WINDOW.jpg",
+   "legacy_id": "PANORAMA_A1_CHAMBRE_01_FENETRE",
+   "facing": 1,
+   "facade_y_blender": 21.21,
+   "bay_blender": null
+  },
+  {
+   "id": "PANORAMA_A1_BEDROOM_02_WINDOW",
+   "apartment": "A1",
+   "room": "Chambre 2",
+   "windows": [
+    "W02"
+   ],
+   "projection": "180_equirect",
+   "recommended_resolution": "6000x6000 (1:1, 180 deg equirect)",
+   "heading_deg_centre": 256.0,
+   "heading_note": "image centre (u=0.5) = compass bearing 256 deg = straight out of the rear (courtyard) facade",
+   "capture_blender_m": [
+    13.77,
+    20.87,
+    25.55
+   ],
+   "capture_unreal_cm": [
+    1377.0,
+    -2087.0,
+    2555.0
+   ],
+   "capture_height_above_floor_m": 1.55,
+   "floor": 7,
+   "portal": "plane",
+   "image": "07_phase3\\04_panoramas\\placeholders\\PANORAMA_A1_BEDROOM_02_WINDOW.png",
+   "image_kind": "PLACEHOLDER",
+   "blender_objects": {
+    "portal": "PORTAL_PANORAMA_A1_BEDROOM_02_WINDOW",
+    "capture": "CAPTURE_PANORAMA_A1_BEDROOM_02_WINDOW",
+    "material": "PANO_PANORAMA_A1_BEDROOM_02_WINDOW"
+   },
+   "photo_file": "real_photos/PANORAMA_A1_BEDROOM_02_WINDOW.jpg",
+   "legacy_id": "PANORAMA_A1_CHAMBRE_02_FENETRE",
+   "facing": 1,
+   "facade_y_blender": 21.21,
+   "bay_blender": null
+  },
+  {
+   "id": "PANORAMA_A1_MASTER_SUITE_BALCONY_01",
+   "apartment": "A1",
+   "room": "Suite + balcon",
+   "windows": [
+    "W03"
+   ],
+   "projection": "360_equirect",
+   "recommended_resolution": "8192x4096 (2:1)",
+   "heading_deg_centre": 256.0,
+   "heading_note": "image centre (u=0.5) = compass bearing 256 deg = straight out of the rear (courtyard) facade",
+   "capture_blender_m": [
+    17.0,
+    20.92,
+    25.55
+   ],
+   "capture_unreal_cm": [
+    1700.0,
+    -2092.0,
+    2555.0
+   ],
+   "capture_height_above_floor_m": 1.55,
+   "floor": 7,
+   "portal": "dome",
+   "image": "07_phase3\\04_panoramas\\placeholders\\PANORAMA_A1_MASTER_SUITE_BALCONY_01.png",
+   "image_kind": "PLACEHOLDER",
+   "blender_objects": {
+    "portal": "PORTAL_PANORAMA_A1_MASTER_SUITE_BALCONY_01",
+    "capture": "CAPTURE_PANORAMA_A1_MASTER_SUITE_BALCONY_01",
+    "material": "PANO_PANORAMA_A1_MASTER_SUITE_BALCONY_01"
+   },
+   "photo_file": "real_photos/PANORAMA_A1_MASTER_SUITE_BALCONY_01.jpg",
+   "legacy_id": "PANORAMA_A1_SUITE_BALCON_01",
+   "facing": 1,
+   "facade_y_blender": 21.21,
+   "bay_blender": [
+    20.29,
+    15.5,
+    18.7
+   ]
+  }
+ ]
+}
