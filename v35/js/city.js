@@ -26,19 +26,28 @@ function atlasMaterial(map, cols, rows, opts = {}) {
   return m;
 }
 
-export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, near = 900, lite = false } = {}) {
+// v35b: every file of the neighbourhood is requested at once, in parallel with the residence model (was one after the other)
+export function prefetchCity(lite, ios) {
+  const base = 'assets/env/', tl = new THREE.TextureLoader(), G2 = lite ? '_2k' : '', A1 = ios ? '_1k' : '';
+  const bin = (f) => fetch(base + f).then((r) => r.arrayBuffer());
+  return {
+    meta: fetch(base + 'city_meta.json').then((r) => r.json()),
+    // phones download only what they show: buildings within 3 km (1.2 MB instead of 2.4) and trees within 1.5 km (0.5 MB instead of 3.7)
+    bb: bin(lite ? 'city_buildings_near.bin' : 'city_buildings.bin'), tb: bin('city_terrain.bin'), trees: bin(lite ? 'city_trees_near.bin?v=1' : 'city_trees.bin?v=11'),
+    tex: Promise.all(['atlas_facades' + A1 + '.jpg', 'atlas_roofs.jpg', 'city_ground' + G2 + '.jpg', 'city_ground_near' + G2 + '.jpg'].map((u) => tl.loadAsync(base + u + '?v=12'))),
+    landmarks: fetch(base + 'landmarks.json').then((r) => r.json()),
+  };
+}
+export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, near = 900, lite = false, ios = false, pre = null } = {}) {
+  pre = pre || prefetchCity(lite, ios);
+  const R_BLD = ios ? 2500 : 3000, R_TREE = ios ? 1200 : 1500;   // v35b: iPhone keeps less of the far neighbourhood
   // v34 lite (phones / tablets: iOS Safari has a small graphics memory budget): buildings beyond 3 km, trees beyond 1.5 km
   // and the rooftop details are not built at all
   const base = 'assets/env/';
-  const [meta, bb, tb] = await Promise.all([
-    fetch(base + 'city_meta.json').then((r) => r.json()),
-    fetch(base + 'city_buildings.bin').then((r) => r.arrayBuffer()),
-    fetch(base + 'city_terrain.bin').then((r) => r.arrayBuffer()),
-  ]);
+  const [meta, bb, tb] = await Promise.all([pre.meta, pre.bb, pre.tb]);
   const tl = new THREE.TextureLoader();
   // v35: phones load 2048 px ground maps (a 4096 px map takes ~90 MB of graphics memory once decoded: iPhone context loss)
-  const G2 = lite ? '_2k' : '';
-  const [fac, roof, ground, groundNear] = await Promise.all(['atlas_facades.jpg', 'atlas_roofs.jpg', 'city_ground' + G2 + '.jpg', 'city_ground_near' + G2 + '.jpg'].map((u) => tl.loadAsync(base + u + '?v=12')));
+  const [fac, roof, ground, groundNear] = await pre.tex;
   for (const t of [fac, roof, ground, groundNear]) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = anisotropy; }
   ground.wrapS = ground.wrapT = THREE.ClampToEdgeWrapping;
   onProgress('Quartier : relief…');
@@ -88,7 +97,7 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
     o += 14; const pts = [];
     for (let i = 0; i < np; i++) { pts.push(dv.getFloat32(o, true), dv.getFloat32(o + 4, true)); o += 8; }
     let cx = 0, cy = 0; for (let i = 0; i < np; i++) { cx += pts[2 * i]; cy += pts[2 * i + 1]; } cx /= np; cy /= np;
-    if (lite && Math.hypot(cx - 15, cy - 10) > 3000) continue;
+    if (lite && Math.hypot(cx - 15, cy - 10) > R_BLD) continue;
     const key = Math.floor(cx / CELL) + ',' + Math.floor(cy / CELL);
     if (!cells.has(key)) cells.set(key, { w: { p: [], n: [], u: [], t: [] }, r: { p: [], n: [], u: [], t: [] }, cx: (Math.floor(cx / CELL) + 0.5) * CELL, cy: (Math.floor(cy / CELL) + 0.5) * CELL });
     const C = cells.get(key), W = C.w, R = C.r, z0 = Math.min(bz, zAt(cx, cy)) - 0.5, z1 = bz + h;
@@ -173,7 +182,7 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
   // in the ground maps. Near cells (< 700 m, was 1.5 km before "Encore plus vert") use a rounder crown (80 triangles), far cells a 20-triangle one.
   let trees = 0;
   try {
-    const tb2 = new Float32Array(await fetch(base + 'city_trees.bin?v=11').then((r) => r.arrayBuffer()));
+    const tb2 = new Float32Array(await pre.trees);
     const mkTree = (kind, detail) => {
       const parts = [], col = (g, r, gg, b) => { const n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.set([r, gg, b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
       const bark = [0.30, 0.24, 0.17];
@@ -191,7 +200,7 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
     const tmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
     const tcells = new Map();
     for (let i = 0; i < tb2.length; i += 6) {
-      if (lite && Math.hypot(tb2[i] - 15, tb2[i + 1] - 10) > 1500) continue;
+      if (lite && Math.hypot(tb2[i] - 15, tb2[i + 1] - 10) > R_TREE) continue;
       const x = tb2[i], y = tb2[i + 1], k = Math.floor(x / CELL) + ',' + Math.floor(y / CELL) + ',' + tb2[i + 4];
       if (!tcells.has(k)) tcells.set(k, []); tcells.get(k).push(i);
     }
@@ -215,7 +224,7 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
   // ---- first rows with REAL facades (drone frames projected by tools/facade_project.py), optional file
   let real = 0;
   try {
-    const rf = await fetch(base + 'real_facades.json').then((r) => (r.ok ? r.json() : null));
+    const rf = null;   // v35b: rejected v32 test (archived), no request
     if (rf && rf.buildings.length) {
       const rtex = await tl.loadAsync(base + 'real_facades.jpg'); rtex.colorSpace = THREE.SRGBColorSpace; rtex.anisotropy = anisotropy;
       const [AW, AH] = rf.atlas, RP = [], RN = [], RU = [], TP = [], TN = [], TC = [], RR = { p: [], n: [], u: [], t: [] };
@@ -247,12 +256,12 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
     }
   } catch (e) { console.warn('real facades not loaded', e); }
   // ---- horizon: bay of Algiers + Atlas (Copernicus DEM), sea, landmarks
-  onProgress("Horizon : baie d'Alger…");
-  let landmarks = [];
-  try {
+  // v35b: landmarks list now (labels), the far horizon / sea / landmark massing built LATER (after the arrival move)
+  const landmarks = (await pre.landmarks).landmarks;
+  const later = async () => { try {
     const hm = await fetch(base + 'horizon_meta.json').then((r) => r.json());
     const hb = new Float32Array(await fetch(base + 'horizon_terrain.bin').then((r) => r.arrayBuffer()));
-    const htex = await tl.loadAsync(base + 'horizon_ground.jpg'); htex.colorSpace = THREE.SRGBColorSpace; htex.anisotropy = anisotropy;
+    const htex = await tl.loadAsync(base + (ios ? 'horizon_ground_1k.jpg' : 'horizon_ground.jpg')); htex.colorSpace = THREE.SRGBColorSpace; htex.anisotropy = anisotropy;
     const M = hm.grid, HS = hm.size, hp = new Float32Array(M * M * 3), hu = new Float32Array(M * M * 2), hi = [], hole = hm.hole / 2 - 160;
     for (let r = 0; r < M; r++) for (let c = 0; c < M; c++) {
       const i = r * M + c, x = sx - HS / 2 + (c * HS) / (M - 1), y = sy + HS / 2 - (r * HS) / (M - 1);
@@ -270,7 +279,6 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(HS * 1.6, HS * 1.6).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: 0x2f6494, roughness: 0.42, metalness: 0.05, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 20 }));   // v33 no glare; v34 always behind the land layers
     sea.position.set(sx, -(meta.z0 ?? hm.z0) - 0.6, -sy); sea.name = 'SEA'; group.add(sea);   // sea level = z0 metres below the site ground
-    const lm = await fetch(base + 'landmarks.json').then((r) => r.json()); landmarks = lm.landmarks;
     const stone = new THREE.MeshStandardMaterial({ color: 0xe6dcc6, roughness: 0.85 }), glassy = new THREE.MeshStandardMaterial({ color: 0xcfd6da, roughness: 0.4, metalness: 0.2 });
     const extrude = (ring, z0, z1, mat) => {
       const sh = new THREE.Shape(ring.map((q) => new THREE.Vector2(q[0], q[1])));
@@ -295,7 +303,7 @@ export async function buildCity(scene, { onProgress = () => {}, anisotropy = 4, 
         const cab = new THREE.Mesh(new THREE.CylinderGeometry(7, 6, 6, 12), glassy); cab.position.set(t[0], zAt(t[0], t[1]) + l.geom.tower_h + 3, -t[1]); group.add(cab);
       }
     }
-  } catch (e) { console.warn('horizon not loaded', e); }
+  } catch (e) { console.warn('horizon not loaded', e); } };
   scene.add(group);
-  return { group, terrain, zAt, buildings: n, real, trees, tris, landmarks, attribution: meta.attribution };
+  return { group, terrain, zAt, buildings: n, real, trees, tris, landmarks, attribution: meta.attribution, later };
 }

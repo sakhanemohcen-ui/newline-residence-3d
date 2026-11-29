@@ -9,7 +9,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildCity } from './city.js?v=44';
+import { buildCity, prefetchCity } from './city.js?v=46';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -24,7 +24,8 @@ const TOUCH = matchMedia('(pointer: coarse)').matches;
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // v35 pixel density: iPhone stays at 1.25 (graphics memory), Android and other touch screens up to 2 (at 1.25 a 2.6x screen
 // was upscaled: hard, stair-stepped edges on windows, balconies and road markings); desktop up to 2
-const DPR_CAP = IOS ? 1.25 : TOUCH ? 2 : MOBILE ? 1.5 : 2;            // phones and tablets: cap the pixel density
+const DPR_CAP = IOS ? 1.25 : TOUCH ? 2 : MOBILE ? 1.5 : 2;
+const CITY_PRE = prefetchCity(TOUCH || MOBILE, IOS);           // v35b: neighbourhood files requested now, in parallel with the residence            // phones and tablets: cap the pixel density
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const WA_NUM = '213560939151';                                // Sopimem's public WhatsApp number (from site v30)
 
@@ -76,7 +77,7 @@ scene.environmentIntensity = 0.75;
 const hemi = new THREE.HemisphereLight(0xdfe9f6, 0x8f8576, 0.62); scene.add(hemi);
 // v33: REAL SKY HDRI (Poly Haven "kloofendal_43d_clear_puresky", CC0, reduced to 1024 x 512, sun disk removed because the scene
 // has its own sun light) for the ambient light and the reflections of glazing and water. Turned so its bright side faces our sun.
-new RGBELoader().loadAsync('assets/env/sky_kloofendal_43d_1k.hdr').then((t) => {
+const HDR_READY = new RGBELoader().loadAsync('assets/env/sky_kloofendal_43d_1k.hdr').then((t) => {   // v35b: awaited before the warm-up (it used to land during the arrival move)
   t.mapping = THREE.EquirectangularReflectionMapping;
   const env = pmrem.fromEquirectangular(t).texture; t.dispose();
   scene.environment = env; scene.environmentIntensity = 1.05;
@@ -182,8 +183,9 @@ function worldUV(m, tile, key, soffit = 1) {
   };
   m.customProgramCacheKey = () => prevKey + '|wuv' + key;
 }
-const TL = new THREE.TextureLoader(), PBR = (f, srgb) => { const t = TL.load('assets/env/pbr/' + f, () => invalidate()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-const STUCCO_N = PBR('stucco_nor.jpg'), STUCCO_R = PBR('stucco_rough.jpg');
+const TEX_WAIT = [];
+const TL = new THREE.TextureLoader(), PBR = (f, srgb) => { let ok; TEX_WAIT.push(new Promise((r) => (ok = r))); const t = TL.load('assets/env/pbr/' + f, () => { invalidate(); ok(); }, undefined, () => ok()); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const STUCCO_N = WEAK_GPU ? null : PBR('stucco_nor.jpg'), STUCCO_R = PBR('stucco_rough.jpg');   // v35b: no relief map download on weak GPUs
 // light render / stone of the five blocks and their outdoor fittings: stucco relief + roughness (colours unchanged)
 const RENDER_MATS = /^(M_Band_White|M_Wall_Beige|M_Wall_Dark|M_Coping|M_Slab|M_Soffit_Light|M_Fascia_Dark|P4_Planter_White_Render|P4_Pergola_White|P4_Pool_Coping_White_Stone|P4_Deck_Light_Stone)$/;
 const RELIEF = [], NRM = new WeakMap();   // materials with a relief map, and that map (kept aside on modest GPUs)
@@ -297,7 +299,8 @@ model.traverse((o) => {
   if (FOLIAGE.test(o.material.name)) {
     o.geometry.computeBoundingBox();
     const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld), near = NEAR.intersectsBox(bb);
-    const g2 = thin(o.geometry, near ? (WEAK_GPU ? 0.2 : 0.3) : 0.08, near ? (WEAK_GPU ? 1.9 : 1.6) : 2.9, o.matrixWorld);   // v33: fuller shrubs around the blocks (v32 density on weak GPUs)
+    const g2 = IOS ? thin(o.geometry, near ? 0.12 : 0.05, near ? 2.3 : 3.4, o.matrixWorld)    // v35b iPhone: half the leaf cards (graphics memory)
+      : thin(o.geometry, near ? (WEAK_GPU ? 0.2 : 0.3) : 0.08, near ? (WEAK_GPU ? 1.9 : 1.6) : 2.9, o.matrixWorld);   // v33: fuller shrubs around the blocks (v32 density on weak GPUs)
     // v32 (2026-11-29, user: "les plantes restent affichées" in the floor section): balcony foliage of blocks A/B goes with the
     // block (cut by the section), the rest stays scenery
     for (const [part, bb2] of splitAB(g2)) {
@@ -330,7 +333,7 @@ window.__nl_t.thin = Math.round(performance.now() - T0);
   const plot = mats.get('P2_Plot_Paving'), lawn = mats.get('P4_Lawn_Base');
   // the GLB 'leafy_grass' texture is in fact brown leaf litter (mean RGB 151,131,89): the lawns read as sand from above.
   // Green lawn texture made from Poly Haven 'sparse_grass' (CC0): its relief kept, recoloured to a maintained Mediterranean lawn
-  if (lawn) { lawn.map = PBR('lawn_diff.jpg', true); lawn.normalMap = PBR('lawn_nor.jpg'); lawn.normalScale.set(0.7, 0.7); lawn.roughnessMap = null; lawn.roughness = 0.95; lawn.needsUpdate = true; }
+  if (lawn) { lawn.map = PBR('lawn_diff.jpg', true); lawn.normalMap = WEAK_GPU ? null : PBR('lawn_nor.jpg'); lawn.normalScale.set(0.7, 0.7); lawn.roughnessMap = null; lawn.roughness = 0.95; lawn.needsUpdate = true; }
   if (plot && lawn && lawn.map) { plot.map = lawn.map; plot.normalMap = lawn.normalMap; plot.roughnessMap = lawn.roughnessMap; plot.roughness = 1; plot.needsUpdate = true; }
   // the large mulch beds of the garden (sandy gravel) read as bare sand from above: ground-cover planting instead, darker green
   const mulch = mats.get('P4_Planting_Mulch');
@@ -364,7 +367,7 @@ const inUse = new Set(world.children.map((m) => m.geometry));
 gltf.scene.traverse((o) => o.geometry && !inUse.has(o.geometry) && o.geometry.dispose());
 model.clear(); buckets.clear(); USERS.clear(); gltf.scene = gltf.scenes = gltf.parser = null; draco.dispose();   // let the decoded GLB be collected
 console.info('foliage meshes thinned', proxied); window.__nl_t.merge = Math.round(performance.now() - T0);
-const city = await buildCity(scene, { onProgress: (t) => (ldTxt.textContent = t), anisotropy: Math.min(TOUCH ? 4 : 8, renderer.capabilities.getMaxAnisotropy()), lite: TOUCH || MOBILE });
+const city = await buildCity(scene, { onProgress: (t) => (ldTxt.textContent = t), anisotropy: Math.min(TOUCH ? 4 : 8, renderer.capabilities.getMaxAnisotropy()), lite: TOUCH || MOBILE, ios: IOS, pre: CITY_PRE });
 window.__nl_t.city = Math.round(performance.now() - T0); console.info('city', city.buildings, 'buildings', Math.round(city.tris), 'tris');
 
 // ---------------------------------------------------------------- blocks: labels, bands
@@ -397,10 +400,12 @@ function showBand(k, f) {
 
 // ---------------------------------------------------------------- floor section (blocks A+B share the vector plan)
 const PI = UNITS.plan_image;
-const planTex = await new THREE.TextureLoader().loadAsync('data/' + PI.file);
-planTex.colorSpace = THREE.SRGBColorSpace; planTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+// v35b: the floor plan (4096 px, 37 MB of graphics memory) is loaded only when a floor is opened; phones take a 2048 px copy
+let planTex = null;
+const loadPlan = () => { if (planTex) return; planTex = new THREE.TextureLoader().load('data/' + (TOUCH || MOBILE ? PI.file.replace('.png', '_2k.png') : PI.file), () => invalidate());
+  planTex.colorSpace = THREE.SRGBColorSpace; planTex.anisotropy = renderer.capabilities.getMaxAnisotropy(); plan.material.map = planTex; plan.material.needsUpdate = true; };
 const plan = new THREE.Mesh(new THREE.PlaneGeometry(PI.w, PI.h).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ map: planTex, transparent: false, alphaTest: 0.5, toneMapped: false }));   // opaque pass (alpha-tested): never drawn over the flats
+  new THREE.MeshBasicMaterial({ map: null, transparent: false, alphaTest: 0.5, toneMapped: false, color: 0xffffff }));   // opaque pass (alpha-tested): never drawn over the flats
 plan.position.copy(P2T(PI.x0 + PI.w / 2, PI.y0 + PI.h / 2)); plan.visible = false; plan.receiveShadow = false; scene.add(plan);
 
 const unitGroup = new THREE.Group(); unitGroup.visible = false; scene.add(unitGroup);
@@ -445,6 +450,7 @@ for (const [id, u] of Object.entries(UNITS.units)) {
 }
 function setFloorSection(f) {
   const on = !!f;
+  if (on) loadPlan();
   const z = on ? floorZ(f) : 0;
   cutPlane.constant = on ? z + 1.35 : 1e5;                // architectural section at 1.35 m above the floor
   plan.visible = unitGroup.visible = on;
@@ -732,9 +738,9 @@ document.addEventListener('visibilitychange', () => {
   renderer.shadowMap.needsUpdate = true; invalidate();
 });
 window.__nl_gl = { lost: () => glLost, simulateLoss: () => renderer.getContext().getExtension('WEBGL_lose_context')?.loseContext() };
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; applyOffset(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); if (composer) composer.setSize(innerWidth, innerHeight); invalidate();
-});
+let rsT = 0;
+const onResize = () => { camera.aspect = innerWidth / innerHeight; applyOffset(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight, false); if (composer) composer.setSize(innerWidth, innerHeight); invalidate(); };
+addEventListener('resize', () => { if (!TOUCH) return onResize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); invalidate(); clearTimeout(rsT); rsT = setTimeout(onResize, 250); });   // v35b: debounced on phones
 camera.position.copy(HOME.pos).add(V(60, 80, 120)); controls.target.copy(HOME.target);
 controls.addEventListener('change', invalidate);
 // adaptive resolution: if frames take > 36 ms while moving, render fewer pixels (back up when it is fast again)
@@ -937,7 +943,9 @@ function loop(now) {
   if (Math.abs(nr - camera.near) > camera.near * 0.08) { camera.near = nr; camera.updateProjectionMatrix(); }
   if (!(dirty || moving || changed)) { lastF = 0; return; }       // nothing moves: no frame (battery, GPU)
   dirty = false; adapt(now);
+  const tR = performance.now(), pr0 = renderer.info.programs ? renderer.info.programs.length : 0;
   if (useAO()) composer.render(); else renderer.render(scene, camera);   // labels after the render: camera matrices are up to date
+  if (window.__rt && window.__rt.length < 40) window.__rt.push([Math.round(performance.now() - tR), (renderer.info.programs ? renderer.info.programs.length : 0) - pr0, useAO() ? 'ao' : 'plain', Math.round(camDist)]);
   for (const b of Object.values(blocks)) { b.label.style.left = '0'; b.label.style.top = '0'; place(b.label, b.top); }
   declutterBlocks();
   if (unitGroup.visible) for (const m of unitMeshes) placeUnit(m.userData.label, m.userData.anchor.clone().setY(unitGroup.position.y));
@@ -978,17 +986,28 @@ $('tour-back').onclick = () => closeTour();     // v34: the button always closes
 renderer.shadowMap.needsUpdate = true;
 ldTxt.textContent = 'Derniers réglages…';
 try {                                                        // v32: no hitch on the first camera move
+  // v35b: the sky HDRI (environment of every material) and the relief textures are in place BEFORE shaders are compiled and
+  // the views warmed up, so nothing new is prepared during the arrival move (max 5 s wait, then we go on)
+  await Promise.race([Promise.all([HDR_READY, ...TEX_WAIT]), new Promise((r) => setTimeout(r, 5000))]);
+  scene.traverse((o) => { const m = o.material; if (m) for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && m[k].image) renderer.initTexture(m[k]); });
   await renderer.compileAsync(scene, camera);
   const keep = [camera.position.clone(), controls.target.clone()];
-  for (const [px, py, pz, tx, ty, tz] of [[105, 215, 175, -26, 8, -28], [-216, 215, -28, -26, 8, -28], [-26, 215, -218, -26, 8, -28], [164, 215, -28, -26, 8, -28], [75, 9, 85, 5, 22, -10], [-60, 9, 88, -90, 22, -10], [-170, 60, -120, 15, 20, -10], [1500, 1150, 1700, -600, 0, -900], [-2000, 1150, 600, -600, 0, -900]]) {
+  for (const [px, py, pz, tx, ty, tz] of (TOUCH ? (v) => v.slice(0, 3) : (v) => v)([[105, 215, 175, -26, 8, -28], [-216, 215, -28, -26, 8, -28], [-26, 215, -218, -26, 8, -28], [164, 215, -28, -26, 8, -28], [75, 9, 85, 5, 22, -10], [-60, 9, 88, -90, 22, -10], [-170, 60, -120, 15, 20, -10], [1500, 1150, 1700, -600, 0, -900], [-2000, 1150, 600, -600, 0, -900]])) {
     camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld();
     if (composer) composer.render(); renderer.render(scene, camera);           // v34: both paths (AO near, plain far) are warmed up
+    await new Promise((r) => requestAnimationFrame(r));                         // v35b: one view per frame: the loading screen never freezes
   }
   camera.position.copy(keep[0]); controls.target.copy(keep[1]); controls.update();
 } catch (e) { console.warn('warm-up skipped', e); }
+window.__rt = [];   // QA: duration and new shader programs of the first renders after the loader
 $('loader').classList.add('out'); window.__nl_t.ready = Math.round(performance.now() - T0);
 const start = readHash();
+// v35b: the arrival starts after two settled frames (the loader fades over them), and the far scenery (horizon, sea, landmark
+// massing) is built only once the move is over and the page is idle
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 if (start.block) go(start, true); else fly(HOME.pos.clone(), HOME.target.clone(), 2.4);
+{ const t0 = performance.now(); const wait = () => (flight && performance.now() - t0 < 8000 ? setTimeout(wait, 300) : (window.requestIdleCallback || setTimeout)(() => city.later().then(() => { renderer.shadowMap.needsUpdate = true; invalidate(); window.__nl_t.later = Math.round(performance.now() - T0); })));
+  setTimeout(wait, 400); }
 if (start.tour) enterTour(start.unit, true);
 function onNav() {
   const s = readHash();
